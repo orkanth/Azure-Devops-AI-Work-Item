@@ -130,19 +130,19 @@ export class OverviewPageComponent implements OnInit {
       } else {
         this.promptText = '';
 
-        // Refresh Recent work items after successful Azure DevOps publishing.
-        if (
+        // Successful work-item creation/publishing
+        const isPublished =
           response.intent === 'generation' &&
-          response.publishing_result?.success === true
-        ) {
-          try {
-            await this.workItemStore.refresh();
-          } catch (refreshError) {
-            console.error(
-              'Work items were published, but the recent items refresh failed:',
-              refreshError,
-            );
-          }
+          response.publishing_result?.success === true;
+
+        // Successful work-item deletion
+        const isDeleted =
+          response.intent === 'work_items' &&
+          response.work_item_intent === 'delete' &&
+          response.tool_results?.some((result: any) => result.deleted === true);
+
+        if (isPublished || isDeleted) {
+          await this.refreshWorkItems();
         }
       }
     } catch (error) {
@@ -153,6 +153,14 @@ export class OverviewPageComponent implements OnInit {
       );
     } finally {
       this.isChatLoading.set(false);
+    }
+  }
+
+  private async refreshWorkItems(): Promise<void> {
+    try {
+      await this.workItemStore.refresh();
+    } catch (error) {
+      console.error('Work items changed, but the list refresh failed:', error);
     }
   }
 
