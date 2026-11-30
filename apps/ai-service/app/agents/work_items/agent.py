@@ -27,10 +27,13 @@ class WorkItemRequest(BaseModel):
         "assign",
         "update",
         "other",
+        "delete",
     ]
 
     assignee_name: str | None = None
     assignee_email: str | None = None
+    from_assignee_name: str | None = None
+    from_assignee_email: str | None = None
     work_item_type: str | None = None
     state: str | None = None
     priority: int | None = None
@@ -86,8 +89,7 @@ Current request: Show Revathi's high-priority tasks.
 
 Result:
 - assignee_name: Revathi
-- priority: 1 (assuming the configured Azure DevOps
-  priority convention uses 1 for High)
+- priority: 2 (High)
 - Other unspecified filters: None
 
 Example 2:
@@ -259,6 +261,104 @@ ASSIGNEE EMAIL EXTRACTION RULES:
    with is_assigned=true.
 
 6. Never invent or modify an email address.
+
+BULK REASSIGNMENT:
+
+1. If the user asks to assign all work items belonging to
+   an existing user to another user, use intent "assign".
+
+2. Extract the existing assignee into:
+   - from_assignee_name
+   - from_assignee_email
+
+3. Extract the new assignee into:
+   - assignee_name
+   - assignee_email
+
+4. Do not confuse the source and target assignees.
+
+5. Examples:
+
+   "Assign all Ravi work items to orevathi@gmail.com"
+
+   - intent: assign
+   - from_assignee_name: Ravi
+   - assignee_email: orevathi@gmail.com
+   - work_item_ids: []
+
+   "Reassign all tasks assigned to Ravi to Revathi"
+
+   - intent: assign
+   - from_assignee_name: Ravi
+   - assignee_name: Revathi
+   - work_item_type: Task
+   - work_item_ids: []
+
+6. Never assume that the current and new assignees
+   are the same person.
+
+7. Never invent either user.
+
+PRIORITY EXTRACTION RULES:
+
+1. Extract priority as an integer using this exact mapping:
+
+   - Critical = 1
+   - High = 2
+   - Medium = 3
+   - Low = 4
+
+2. Examples:
+
+   "Show critical priority items"
+   - intent: list
+   - priority: 1
+
+   "Show high priority items"
+   - intent: list
+   - priority: 2
+
+   "Show medium priority items"
+   - intent: list
+   - priority: 3
+
+   "Show low priority items"
+   - intent: list
+   - priority: 4
+
+3. Never map Critical and High to the same value.
+
+4. Do not invent priority filters when the user
+   has not specified one.
+   
+   
+WORK ITEM DELETE RULES:
+
+1. If the user asks to delete or remove a work item,
+   use intent "delete".
+
+2. Extract the numeric work item ID into work_item_id.
+
+3. Examples:
+
+   "Delete #172"
+   - intent: delete
+   - work_item_id: 172
+
+   "Remove work item 180"
+   - intent: delete
+   - work_item_id: 180
+
+4. Never invent a work item ID.
+
+5. If the ID is missing or unclear, request clarification.
+
+6. A deletion request is NOT confirmation to execute
+   the deletion.
+
+7. Never execute a deletion or claim that an item was
+   deleted based only on the initial request.
+   
 """
 
 
@@ -281,6 +381,7 @@ class WorkItemsAgent:
         self.get_work_item_by_id_tool = self.tool_map.get("get_work_item_by_id")
         self.assign_work_item_tool = self.tool_map.get("assign_work_item")
         self.update_work_item_tool = self.tool_map.get("update_work_item")
+        self.delete_work_item_tool = self.tool_map.get("delete_work_item")
         self.request_llm = self.llm.with_structured_output(WorkItemRequest)
 
         if self.get_users_tool is None:
@@ -294,6 +395,8 @@ class WorkItemsAgent:
 
         if self.assign_work_item_tool is None:
             raise ValueError("assign_work_item tool is not registered.")
+        if self.delete_work_item_tool is None:
+            raise ValueError("delete_work_item tool is not registered.")
 
     async def execute(
         self,
@@ -360,52 +463,163 @@ class WorkItemsAgent:
                 "work_items": [item],
             }
 
-        # Handle single and multiple work-item assignments.
+        # Handle deletion preview. This branch must never delete the item.
+        if request.intent == "delete":
+
+            if request.work_item_id is None or request.work_item_id <= 0:
+                return {
+                    "status": "needs_clarification",
+                    "message": "Please provide a valid work item ID to delete.",
+                }
+
+            work_item = await self._execute_tool(
+                self.get_work_item_by_id_tool,
+                {"work_item_id": request.work_item_id},
+            )
+
+            if not isinstance(work_item, dict) or work_item.get("status") == "error":
+                return self._error_response(
+                    "Unable to retrieve the work item for deletion preview."
+                )
+
+            if work_item.get("id") != request.work_item_id:
+                return self._error_response(
+                    "The retrieved work item ID does not match the requested ID."
+                )
+
+            pending_operation = {
+                "operation": "delete",
+                "work_item_id": request.work_item_id,
+                "title": work_item.get("title") or "Untitled",
+                "type": work_item.get("type"),
+                "state": work_item.get("state"),
+                "url": work_item.get("url"),
+            }
+
+            return {
+                "status": "needs_confirmation",
+                "intent": "delete",
+                "work_item_id": request.work_item_id,
+                "work_items": [work_item],
+                "pending_operation": pending_operation,
+                "message": (
+                    f"Please confirm deletion of work item "
+                    f"#{request.work_item_id} - "
+                    f"{pending_operation['title']} "
+                    f"({pending_operation['type']}).\n\n"
+                    "No changes have been made.\n\n"
+                    f"To proceed, send: CONFIRM DELETE "
+                    f"#{request.work_item_id}\n"
+                    f"To cancel, send: CANCEL DELETE "
+                    f"#{request.work_item_id}"
+                ),
+            }
+        # Handle single, multiple and bulk work-item assignments.
         if request.intent == "assign":
 
-            # Step 1: Collect work-item IDs.
+            # Step 1: Determine whether this is an ID-based or bulk assignment.
             work_item_ids = request.work_item_ids or (
                 [request.work_item_id] if request.work_item_id is not None else []
             )
 
-            # Remove duplicates while preserving order.
             work_item_ids = list(dict.fromkeys(work_item_ids))
 
-            if not work_item_ids or any(item_id <= 0 for item_id in work_item_ids):
+            is_bulk_reassignment = bool(
+                request.from_assignee_name or request.from_assignee_email
+            )
+
+            if not work_item_ids and not is_bulk_reassignment:
                 return {
                     "status": "needs_clarification",
-                    "message": "Which work item or items should I assign?",
+                    "message": "Which work item or whose work items should I assign?",
                 }
 
+            # Step 2: Resolve the destination assignee.
             if not request.assignee_name and not request.assignee_email:
                 return {
                     "status": "needs_clarification",
-                    "message": "Who should I assign these work items to?",
+                    "message": "Who should receive these work items?",
                 }
 
-            # Step 2: Resolve and verify the assignee once.
-            assignee = await self._resolve_assignee(
+            target = await self._resolve_assignee(
                 assignee_name=request.assignee_name,
                 assignee_email=request.assignee_email,
             )
 
-            if assignee["status"] != "success":
-                return assignee
+            if target["status"] != "success":
+                return target
 
-            verified_email = assignee["assignee_email"]
-            assignee_display_name = assignee["assignee_name"]
+            target_email = target["assignee_email"]
+            target_name = target["assignee_name"]
 
+            # Step 3: Discover work items when this is a bulk reassignment.
+            if is_bulk_reassignment:
+
+                source = await self._resolve_assignee(
+                    assignee_name=request.from_assignee_name,
+                    assignee_email=request.from_assignee_email,
+                )
+
+                if source["status"] != "success":
+                    return source
+
+                retrieval_filters = {
+                    "assigned_to": source["assignee_email"],
+                    "type": request.work_item_type,
+                    "state": request.state,
+                    "priority": request.priority,
+                }
+
+                retrieval_filters = {
+                    key: value
+                    for key, value in retrieval_filters.items()
+                    if value is not None
+                }
+
+                source_items = await self._execute_tool(
+                    self.get_work_items_tool,
+                    retrieval_filters,
+                )
+
+                if not isinstance(source_items, list):
+                    return self._error_response(
+                        "Could not retrieve the source assignee's work items."
+                    )
+
+                work_item_ids = [
+                    item["id"]
+                    for item in source_items
+                    if isinstance(item, dict)
+                    and isinstance(item.get("id"), int)
+                    and item["id"] > 0
+                ]
+
+                if not work_item_ids:
+                    return {
+                        "status": "not_found",
+                        "message": (
+                            f"No work items found assigned to "
+                            f"{source['assignee_name']}."
+                        ),
+                    }
+
+                logger.info(
+                    "Bulk reassignment: found %s work items for %s.",
+                    len(work_item_ids),
+                    source["assignee_name"],
+                )
+
+            # Step 4: Assign and verify each work item.
             successful_items = []
             failed_items = []
 
-            # Step 3: Assign and verify each work item.
             for work_item_id in work_item_ids:
 
                 assignment_result = await self._execute_tool(
                     self.assign_work_item_tool,
                     {
                         "work_item_id": work_item_id,
-                        "assigned_to": verified_email,
+                        "assigned_to": target_email,
                     },
                 )
 
@@ -413,21 +627,18 @@ class WorkItemsAgent:
                     not isinstance(assignment_result, dict)
                     or assignment_result.get("status") == "error"
                 ):
-                    error_message = (
-                        assignment_result.get("message", "Assignment failed.")
-                        if isinstance(assignment_result, dict)
-                        else "Unexpected assignment response."
-                    )
-
                     failed_items.append(
                         {
                             "work_item_id": work_item_id,
-                            "message": error_message,
+                            "message": (
+                                assignment_result.get("message", "Assignment failed.")
+                                if isinstance(assignment_result, dict)
+                                else "Unexpected assignment response."
+                            ),
                         }
                     )
                     continue
 
-                # Retrieve the item again to verify assignment.
                 updated_item = await self._execute_tool(
                     self.get_work_item_by_id_tool,
                     {"work_item_id": work_item_id},
@@ -440,7 +651,7 @@ class WorkItemsAgent:
                     failed_items.append(
                         {
                             "work_item_id": work_item_id,
-                            "message": "Assignment submitted, but verification failed.",
+                            "message": "Assignment verification failed.",
                         }
                     )
                     continue
@@ -451,7 +662,7 @@ class WorkItemsAgent:
                     or ""
                 )
 
-                if actual_email.strip().casefold() != verified_email.casefold():
+                if actual_email.strip().casefold() != target_email.casefold():
                     failed_items.append(
                         {
                             "work_item_id": work_item_id,
@@ -462,35 +673,36 @@ class WorkItemsAgent:
 
                 successful_items.append(updated_item)
 
-            # Step 4: Prepare the result.
+            # Step 5: Build the result.
             success_count = len(successful_items)
             total_count = len(work_item_ids)
 
-            success_details = [
+            successful_details = [
                 f"#{item['id']} - {item.get('title', 'Untitled')}"
                 for item in successful_items
             ]
 
-            failure_details = [
-                f"#{item['work_item_id']}: {item['message']}" for item in failed_items
-            ]
-
             if failed_items:
+                failed_details = [
+                    f"#{item['work_item_id']}: {item['message']}"
+                    for item in failed_items
+                ]
+
                 message = (
                     f"Assigned {success_count} of {total_count} work items "
-                    f"to {assignee_display_name}."
+                    f"to {target_name}."
                 )
 
-                if success_details:
-                    message += "\nSuccessful: " + "; ".join(success_details)
+                if successful_details:
+                    message += "\nSuccessful: " + "; ".join(successful_details)
 
-                message += "\nFailed: " + "; ".join(failure_details)
+                message += "\nFailed: " + "; ".join(failed_details)
 
                 return {
                     "status": "error",
                     "intent": "assign",
-                    "assignee_name": assignee_display_name,
-                    "assignee_email": verified_email,
+                    "assignee_name": target_name,
+                    "assignee_email": target_email,
                     "total": success_count,
                     "work_items": successful_items,
                     "failed_items": failed_items,
@@ -500,13 +712,13 @@ class WorkItemsAgent:
             return {
                 "status": "success",
                 "intent": "assign",
-                "assignee_name": assignee_display_name,
-                "assignee_email": verified_email,
+                "assignee_name": target_name,
+                "assignee_email": target_email,
                 "total": success_count,
                 "work_items": successful_items,
                 "message": (
                     f"Successfully assigned {success_count} work items "
-                    f"to {assignee_display_name}: " + "; ".join(success_details)
+                    f"to {target_name}: " + "; ".join(successful_details)
                 ),
             }
         # Handle work-item updates.
@@ -708,8 +920,135 @@ class WorkItemsAgent:
             "assignee_email": email.strip(),
         }
 
+    async def _execute_confirmed_delete(
+        self,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Execute a previously previewed and explicitly confirmed deletion."""
+
+        pending = state.get("pending_operation")
+
+        if (
+            not isinstance(pending, dict)
+            or pending.get("operation") != "delete"
+            or not isinstance(pending.get("work_item_id"), int)
+            or pending["work_item_id"] <= 0
+        ):
+            return {
+                "status": "error",
+                "work_item_intent": "delete",
+                "agent_response": "No valid pending deletion was found.",
+                "error": "Invalid pending deletion.",
+                "pending_operation": None,
+                "confirmation_action": None,
+            }
+
+        work_item_id = pending["work_item_id"]
+        title = pending.get("title", "Untitled")
+
+        if self.delete_work_item_tool is None:
+            return {
+                "status": "error",
+                "work_item_intent": "delete",
+                "agent_response": "The deletion tool is not available.",
+                "error": "Delete tool not registered.",
+                "pending_operation": None,
+                "confirmation_action": None,
+            }
+
+        # Execute the explicitly confirmed deletion.
+        delete_result = await self._execute_tool(
+            self.delete_work_item_tool,
+            {"work_item_id": work_item_id},
+        )
+
+        if (
+            not isinstance(delete_result, dict)
+            or delete_result.get("status") == "error"
+            or delete_result.get("deleted") is not True
+            or delete_result.get("id") != work_item_id
+        ):
+            message = (
+                delete_result.get("message", "Azure DevOps deletion failed.")
+                if isinstance(delete_result, dict)
+                else "Unexpected response from the delete tool."
+            )
+
+            return {
+                "status": "error",
+                "work_item_intent": "delete",
+                "agent_response": (
+                    f"Could not confirm deletion of work item #{work_item_id}: "
+                    f"{message}"
+                ),
+                "error": message,
+                "tool_results": (
+                    [delete_result] if isinstance(delete_result, dict) else []
+                ),
+                "pending_operation": None,
+                "confirmation_action": None,
+            }
+
+        # Verify deletion by attempting to retrieve the same item.
+        verification = await self._execute_tool(
+            self.get_work_item_by_id_tool,
+            {"work_item_id": work_item_id},
+        )
+
+        if (
+            isinstance(verification, dict)
+            and verification.get("status") == "error"
+            and verification.get("status_code") == 404
+        ):
+            logger.info(
+                "Successfully deleted and verified work item #%s.",
+                work_item_id,
+            )
+
+            return {
+                "status": "success",
+                "work_item_intent": "delete",
+                "agent_response": (
+                    f"Successfully deleted work item #{work_item_id} "
+                    f"- {title}. Deletion was verified in Azure DevOps."
+                ),
+                "tool_results": [delete_result],
+                "error": None,
+                "pending_operation": None,
+                "confirmation_action": None,
+            }
+
+        if isinstance(verification, dict) and verification.get("status") != "error":
+            message = (
+                f"Azure DevOps still returns work item #{work_item_id}. "
+                "Deletion could not be verified."
+            )
+        else:
+            message = (
+                f"Deletion was submitted for work item #{work_item_id}, "
+                "but verification failed. Please retrieve the item to check its status."
+            )
+
+        logger.warning(
+            "Deletion verification failed for work item #%s.",
+            work_item_id,
+        )
+
+        return {
+            "status": "error",
+            "work_item_intent": "delete",
+            "agent_response": message,
+            "error": message,
+            "tool_results": [delete_result],
+            "pending_operation": None,
+            "confirmation_action": None,
+        }
+
     async def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
         """Allow this agent to be used directly as a LangGraph node."""
+
+        if state.get("confirmation_action") == "confirm":
+            return await self._execute_confirmed_delete(state)
 
         result = await self.execute(
             question=state["question"],
@@ -736,6 +1075,14 @@ class WorkItemsAgent:
                     "Work item updated successfully.",
                 )
 
+            elif total == 0:
+                assignee = result.get("assignee_name") or result.get("assignee_email")
+
+                if assignee:
+                    response = f"I couldn't find any work items assigned to {assignee}."
+                else:
+                    response = "I couldn't find any work items matching your request."
+
             else:
                 response = f"Successfully retrieved {total} work items."
 
@@ -755,6 +1102,11 @@ class WorkItemsAgent:
             "status": status,
             "error": result.get("message") if status == "error" else None,
             "clarification_options": result.get("users", []),
+            "pending_operation": result.get(
+                "pending_operation",
+                state.get("pending_operation"),
+            ),
+            "confirmation_action": None,
         }
 
     @staticmethod

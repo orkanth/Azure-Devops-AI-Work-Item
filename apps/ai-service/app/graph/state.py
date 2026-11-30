@@ -27,6 +27,12 @@ class DevFlowState(TypedDict, total=False):
     tool_results: list[dict[str, Any]]
     agent_response: str
 
+    # Pending operation awaiting explicit user confirmation
+    pending_operation: dict[str, Any] | None
+
+    # Explicit confirmation or cancellation of a pending operation
+    confirmation_action: str | None
+
     # RAG
     retrieved_context: str
     sources: list[dict[str, Any]]

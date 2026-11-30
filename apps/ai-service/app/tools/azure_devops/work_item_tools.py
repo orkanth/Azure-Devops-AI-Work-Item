@@ -72,3 +72,15 @@ async def update_work_item(
         work_item_id=work_item_id,
         updates=updates,
     )
+
+
+@tool
+async def delete_work_item(work_item_id: int) -> dict:
+    """Delete an Azure DevOps work item after explicit user confirmation."""
+
+    if work_item_id <= 0:
+        raise ValueError("Work item ID must be positive.")
+
+    return await nestjs_client.delete_work_item(
+        work_item_id=work_item_id,
+    )

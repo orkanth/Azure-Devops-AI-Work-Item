@@ -5,21 +5,6 @@ from app.core.config import settings
 
 class NestJSClient:
 
-    async def assign_work_item(
-        self,
-        work_item_id: int,
-        assigned_to: str,
-    ) -> dict:
-        url = f"{settings.nestjs_api_url}/work-items/" f"{work_item_id}/assignment"
-
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.patch(
-                url,
-                json={"assignedTo": assigned_to},
-            )
-            response.raise_for_status()
-            return response.json()
-
     async def get_work_items(
         self,
         type: str | None = None,
@@ -94,7 +79,7 @@ class NestJSClient:
 
                 page += 1
 
-        return all_items
+            return all_items
 
     async def get_work_item_by_id(self, work_item_id: int) -> dict:
         url = f"{settings.nestjs_api_url}/work-items/{work_item_id}"
@@ -104,12 +89,12 @@ class NestJSClient:
             response.raise_for_status()
             return response.json()
 
-        async def assign_work_item(
-            self,
-            work_item_id: int,
-            assigned_to: str,
-        ) -> dict:
-            url = f"{settings.nestjs_api_url}/work-items/" f"{work_item_id}/assignment"
+    async def assign_work_item(
+        self,
+        work_item_id: int,
+        assigned_to: str,
+    ) -> dict:
+        url = f"{settings.nestjs_api_url}/work-items/" f"{work_item_id}/assignment"
 
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.patch(
@@ -194,6 +179,23 @@ class NestJSClient:
             response = await client.post(
                 url,
                 json={"errorMessage": error_message[:4000]},
+            )
+            response.raise_for_status()
+            return response.json()
+
+    async def delete_work_item(self, work_item_id: int) -> dict:
+        """Delete an Azure DevOps work item after agent confirmation."""
+
+        if work_item_id <= 0:
+            raise ValueError("A valid work item ID is required.")
+
+        url = f"{settings.nestjs_api_url}/work-items/{work_item_id}"
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.request(
+                "DELETE",
+                url,
+                json={"confirm": True},
             )
             response.raise_for_status()
             return response.json()

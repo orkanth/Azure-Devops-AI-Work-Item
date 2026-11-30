@@ -189,3 +189,165 @@ async def test_supervisor_error_stops_routing():
     assert users.call_count == 0
     assert generation.call_count == 0
     rag.answer_question.assert_not_awaited()
+
+
+def make_pending_delete(work_item_id=172):
+    return {
+        "operation": "delete",
+        "work_item_id": work_item_id,
+        "title": "Ravi work",
+        "type": "Task",
+        "state": "New",
+        "url": f"https://dev.azure.com/example/workitems/edit/{work_item_id}",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    [
+        "YES",
+        "Confirm",
+        "Delete",
+        "Go ahead",
+        "Yes, proceed",
+    ],
+)
+async def test_natural_confirmation_routes_to_work_items(question):
+    workflow, work_items, users, rag, generation = create_test_workflow("work_items")
+
+    result = await workflow.ainvoke(
+        {
+            "question": question,
+            "project_id": "AzureDevOpsAI",
+            "pending_operation": make_pending_delete(172),
+        },
+        config=make_test_config(f"natural-confirm-{question}"),
+    )
+
+    assert result["status"] == "success"
+    assert work_items.call_count == 1
+
+    assert users.call_count == 0
+    assert generation.call_count == 0
+    rag.answer_question.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_explicit_confirmation_routes_to_work_items():
+    workflow, work_items, users, rag, generation = create_test_workflow("work_items")
+
+    result = await workflow.ainvoke(
+        {
+            "question": "CONFIRM DELETE #172",
+            "project_id": "AzureDevOpsAI",
+            "pending_operation": make_pending_delete(172),
+        },
+        config=make_test_config("explicit-confirm-172"),
+    )
+
+    assert result["status"] == "success"
+    assert work_items.call_count == 1
+
+    assert users.call_count == 0
+    assert generation.call_count == 0
+    rag.answer_question.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    [
+        "NO",
+        "Cancel",
+        "Cancel it",
+    ],
+)
+async def test_natural_cancellation_clears_pending_deletion(question):
+    workflow, work_items, users, rag, generation = create_test_workflow("work_items")
+
+    result = await workflow.ainvoke(
+        {
+            "question": question,
+            "project_id": "AzureDevOpsAI",
+            "pending_operation": make_pending_delete(172),
+        },
+        config=make_test_config(f"natural-cancel-{question}"),
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert "cancelled" in result["agent_response"].lower()
+    assert result["pending_operation"] is None
+
+    assert work_items.call_count == 0
+    assert users.call_count == 0
+    assert generation.call_count == 0
+    rag.answer_question.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_confirmation_without_pending_deletion_is_rejected():
+    workflow, work_items, users, rag, generation = create_test_workflow("work_items")
+
+    result = await workflow.ainvoke(
+        {
+            "question": "YES",
+            "project_id": "AzureDevOpsAI",
+        },
+        config=make_test_config("confirm-without-pending"),
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert "no pending deletion" in result["agent_response"].lower()
+
+    assert work_items.call_count == 0
+    assert users.call_count == 0
+    assert generation.call_count == 0
+    rag.answer_question.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_confirmation_with_wrong_work_item_id_is_rejected():
+    workflow, work_items, users, rag, generation = create_test_workflow("work_items")
+
+    result = await workflow.ainvoke(
+        {
+            "question": "CONFIRM DELETE #173",
+            "project_id": "AzureDevOpsAI",
+            "pending_operation": make_pending_delete(172),
+        },
+        config=make_test_config("confirm-wrong-id"),
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert "#172" in result["agent_response"]
+    assert "#173" in result["agent_response"]
+
+    assert work_items.call_count == 0
+    assert users.call_count == 0
+    assert generation.call_count == 0
+    rag.answer_question.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unrelated_message_preserves_pending_deletion():
+    workflow, work_items, users, rag, generation = create_test_workflow("work_items")
+
+    pending = make_pending_delete(172)
+
+    result = await workflow.ainvoke(
+        {
+            "question": "Show me all open tasks",
+            "project_id": "AzureDevOpsAI",
+            "pending_operation": pending,
+        },
+        config=make_test_config("unrelated-message-pending"),
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert result["pending_operation"]["work_item_id"] == 172
+    assert work_items.call_count == 0
+
+    assert users.call_count == 0
+    assert generation.call_count == 0
+    rag.answer_question.assert_not_awaited()

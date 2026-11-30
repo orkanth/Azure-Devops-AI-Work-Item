@@ -33,8 +33,8 @@ export class CreateWorkItemDto {
   assignedTo?: string;
 
   @IsOptional()
-  @IsIn(['Low', 'Medium', 'High'])
-  priority?: 'Low' | 'Medium' | 'High';
+  @IsIn(['Critical', 'High', 'Medium', 'Low'])
+  priority?: 'Critical' | 'High' | 'Medium' | 'Low';
 
   @IsOptional()
   @IsInt()

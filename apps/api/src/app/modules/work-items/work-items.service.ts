@@ -24,7 +24,7 @@ export interface WorkItemResponse {
   assignedTo: string;
   acceptanceCriteria?: string;
   description?: string;
-  priority: 'Low' | 'Medium' | 'High';
+  priority: 'Critical' | 'High' | 'Medium' | 'Low';
   updatedAt: string;
   parentId?: number;
   url: string;
@@ -124,12 +124,15 @@ export class WorkItemsService {
 
     const rawPriority = Number(fields['Microsoft.VSTS.Common.Priority']);
 
+    const priorityMap: Record<number, WorkItemResponse['priority']> = {
+      1: 'Critical',
+      2: 'High',
+      3: 'Medium',
+      4: 'Low',
+    };
+
     const priority: WorkItemResponse['priority'] =
-      rawPriority === 1 || rawPriority === 2
-        ? 'High'
-        : rawPriority === 4
-          ? 'Low'
-          : 'Medium';
+      priorityMap[rawPriority] ?? 'Medium';
 
     const organization = process.env.AZURE_DEVOPS_ORG ?? '';
     const project = process.env.AZURE_DEVOPS_PROJECT ?? '';

@@ -1,9 +1,5 @@
-from functools import lru_cache
-
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-
-from app.services.chat_service import ChatService
 
 router = APIRouter()
 
@@ -30,18 +26,15 @@ class ChatResponse(BaseModel):
     publishing_result: dict | None = None
 
 
-@lru_cache(maxsize=1)
-def get_chat_service() -> ChatService:
-    """Create and reuse one ChatService instance."""
-    return ChatService()
-
-
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
+async def chat(
+    request: ChatRequest,
+    http_request: Request,
+):
     """Process a natural-language DevFlow AI request."""
 
     try:
-        service = get_chat_service()
+        service = http_request.app.state.chat_service
 
         result = await service.chat(
             question=request.question,

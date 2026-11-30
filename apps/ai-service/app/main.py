@@ -4,14 +4,77 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.routes import health, root, work_items, documents, langchain, nestjs, chat
 
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+from app.services.chat_service import ChatService
+
 API_V1_PREFIX = "/api/v1"
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage PostgreSQL checkpoint storage for the application lifetime."""
+
+    required_settings = {
+        "DB_USERNAME": settings.db_username,
+        "DB_PASSWORD": settings.db_password,
+        "DB_DATABASE": settings.db_database,
+    }
+
+    missing = [name for name, value in required_settings.items() if not value.strip()]
+
+    if missing:
+        raise RuntimeError(f"Missing PostgreSQL configuration: {', '.join(missing)}")
+
+    conninfo = make_conninfo(
+        host=settings.db_host,
+        port=settings.db_port,
+        user=settings.db_username,
+        password=settings.db_password,
+        dbname=settings.db_database,
+    )
+
+    async with AsyncConnectionPool(
+        conninfo,
+        min_size=1,
+        max_size=10,
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+        },
+    ) as pool:
+
+        checkpointer = AsyncPostgresSaver(pool)
+
+        # Create checkpoint tables and apply required migrations.
+        await checkpointer.setup()
+
+        app.state.chat_service = ChatService(checkpointer=checkpointer)
+
+        logger.info("PostgreSQL LangGraph checkpointer initialized.")
+
+        try:
+            yield
+        finally:
+            app.state.chat_service = None
+            logger.info("DevFlow AI application shutting down.")
+
 
 app = FastAPI(
     title=settings.ai_service_name,
     version=settings.ai_service_version,
     description="AI-powered enterprise work item generation and orchestration",
+    lifespan=lifespan,
 )
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

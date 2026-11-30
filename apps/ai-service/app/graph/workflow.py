@@ -7,6 +7,10 @@ from app.graph.nodes import create_graph_nodes
 from app.graph.edges import route_after_supervisor
 from app.graph.checkpoint import create_checkpointer
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 def build_workflow(
     supervisor_agent: Any,
@@ -59,4 +63,12 @@ def build_workflow(
     # Save clarification/error responses before finishing.
     graph.add_edge("response", END)
 
-    return graph.compile(checkpointer=checkpointer or create_checkpointer())
+    active_checkpointer = (
+        checkpointer if checkpointer is not None else create_checkpointer()
+    )
+
+    logger.info(
+        "Compiling DevFlow AI workflow with checkpointer: %s",
+        type(active_checkpointer).__name__,
+    )
+    return graph.compile(checkpointer=active_checkpointer)

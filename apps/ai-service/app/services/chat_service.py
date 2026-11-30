@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 class ChatService:
     """Orchestrates DevFlow AI conversations through LangGraph."""
 
-    def __init__(self):
+    def __init__(self, checkpointer: Any | None = None):
         logger.info("Initializing DevFlow AI chat workflow.")
 
         self.supervisor_agent = SupervisorAgent()
@@ -30,6 +30,7 @@ class ChatService:
             users_agent=self.users_agent,
             rag_agent=self.rag_agent,
             generation_agent=self.generation_agent,
+            checkpointer=checkpointer,
         )
 
         logger.info("DevFlow AI chat workflow initialized.")

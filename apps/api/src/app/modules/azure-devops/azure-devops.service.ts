@@ -4,6 +4,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UpdateWorkItemDto } from '../work-items/dto/update-work-item.dto';
@@ -77,7 +78,7 @@ export interface CreateAzureDevOpsWorkItemInput {
   description?: string;
   acceptanceCriteria?: string;
   assignedTo?: string;
-  priority?: 'Low' | 'Medium' | 'High';
+  priority?: 'Critical' | 'High' | 'Medium' | 'Low';
   parentId?: number;
   tags?: string;
 }
@@ -155,13 +156,7 @@ export class AzureDevOpsService {
     }
 
     if (filters.priority !== undefined) {
-      if (filters.priority === 1 || filters.priority === 2) {
-        conditions.push('[Microsoft.VSTS.Common.Priority] IN (1, 2)');
-      } else {
-        conditions.push(
-          `[Microsoft.VSTS.Common.Priority] = ${filters.priority}`,
-        );
-      }
+      conditions.push(`[Microsoft.VSTS.Common.Priority] = ${filters.priority}`);
     }
 
     if (filters.is_assigned === true) {
@@ -316,6 +311,10 @@ export class AzureDevOpsService {
         // Retain the fallback error message.
       }
 
+      if (response.status === 404) {
+        throw new NotFoundException(errorMessage);
+      }
+
       if (response.status === 400) {
         throw new BadRequestException(errorMessage);
       }
@@ -451,8 +450,12 @@ export class AzureDevOpsService {
     }
 
     if (input.priority) {
-      const priorityMap = {
-        High: 1,
+      const priorityMap: Record<
+        'Critical' | 'High' | 'Medium' | 'Low',
+        number
+      > = {
+        Critical: 1,
+        High: 2,
         Medium: 3,
         Low: 4,
       };
@@ -551,12 +554,15 @@ export class AzureDevOpsService {
     }
 
     if (input.priority !== undefined) {
-      const priorityMap = {
-        High: 1,
+      const priorityMap: Record<
+        'Critical' | 'High' | 'Medium' | 'Low',
+        number
+      > = {
+        Critical: 1,
+        High: 2,
         Medium: 3,
         Low: 4,
       };
-
       patch.push({
         op: 'add',
         path: '/fields/Microsoft.VSTS.Common.Priority',
@@ -795,14 +801,24 @@ export class AzureDevOpsService {
 
       return item;
     } catch (error) {
-      if (
-        error instanceof BadGatewayException &&
-        error.message.includes('HTTP 404')
-      ) {
-        return null;
-      }
+      const err = error as Error & {
+        cause?: {
+          code?: string;
+          message?: string;
+        };
+      };
 
-      throw error;
+      this.logger.error(`Azure DevOps request failed: ${err.message}`);
+
+      this.logger.error(
+        `Underlying cause: ${err.cause?.code ?? 'UNKNOWN'} - ${
+          err.cause?.message ?? 'No additional details'
+        }`,
+      );
+
+      this.logger.error(err.stack);
+
+      throw new BadGatewayException('Unable to reach Azure DevOps');
     }
   }
 
@@ -908,7 +924,9 @@ export class AzureDevOpsService {
     const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
-
+    this.logger.log(
+      `Azure DevOps PAT loaded successfully. Token length: ${token.length}`,
+    );
     const apiVersion =
       this.config.get<string>('AZURE_DEVOPS_API_VERSION') || '7.1';
 
