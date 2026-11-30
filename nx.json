@@ -20,8 +20,7 @@
       "!{projectRoot}/src/test-setup.[jt]s",
       "!{projectRoot}/test-setup.[jt]s"
     ]
-  },
-  "nxCloudId": "6ad904f2bce42420bf323e90",
+  }, 
   "analytics": true,
 "plugins": [
   {
