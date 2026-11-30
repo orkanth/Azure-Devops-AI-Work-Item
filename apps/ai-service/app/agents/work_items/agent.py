@@ -476,7 +476,25 @@ class WorkItemsAgent:
                 self.get_work_item_by_id_tool,
                 {"work_item_id": request.work_item_id},
             )
+            logger.info(
+                "Delete preview lookup: tool=%s, result_type=%s, result=%r",
+                self.get_work_item_by_id_tool.name,
+                type(work_item).__name__,
+                work_item,
+            )
+            # The API returns None when Azure DevOps returns HTTP 404.
+            if work_item is None:
+                return {
+                    "status": "not_found",
+                    "intent": "delete",
+                    "work_item_id": request.work_item_id,
+                    "message": (
+                        f"Work item #{request.work_item_id} was not found "
+                        "in Azure DevOps. It may already have been deleted."
+                    ),
+                }
 
+            # Handle actual retrieval failures.
             if not isinstance(work_item, dict) or work_item.get("status") == "error":
                 return self._error_response(
                     "Unable to retrieve the work item for deletion preview."
@@ -514,6 +532,7 @@ class WorkItemsAgent:
                     f"#{request.work_item_id}"
                 ),
             }
+
         # Handle single, multiple and bulk work-item assignments.
         if request.intent == "assign":
 
@@ -995,7 +1014,7 @@ class WorkItemsAgent:
             {"work_item_id": work_item_id},
         )
 
-        if (
+        if verification is None or (
             isinstance(verification, dict)
             and verification.get("status") == "error"
             and verification.get("status_code") == 404

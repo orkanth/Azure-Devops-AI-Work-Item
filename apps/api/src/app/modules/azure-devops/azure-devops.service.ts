@@ -266,6 +266,7 @@ export class AzureDevOpsService {
   ): Promise<T> {
     let response: Response;
 
+    // Step 1: Send the request to Azure DevOps.
     try {
       response = await fetch(url, {
         ...init,
@@ -283,13 +284,20 @@ export class AzureDevOpsService {
       );
     }
 
+    // Step 2: Read the response body ONLY ONCE.
     const responseBody = await response.text();
 
+    // Step 3: Handle unsuccessful responses.
     if (!response.ok) {
-      this.logger.error(
-        `Azure DevOps returned HTTP ${response.status}: ${responseBody}`,
-      );
+      if (response.status === 404) {
+        this.logger.debug(`Azure DevOps returned HTTP 404: ${responseBody}`);
+      } else {
+        this.logger.error(
+          `Azure DevOps returned HTTP ${response.status}: ${responseBody}`,
+        );
+      }
 
+      // Authentication and authorization errors.
       if (response.status === 401 || response.status === 403) {
         throw new BadGatewayException(
           'Azure DevOps rejected the request. Check the token, its scopes, ' +
@@ -297,6 +305,7 @@ export class AzureDevOpsService {
         );
       }
 
+      // Extract the Azure DevOps error message.
       let errorMessage = `Azure DevOps returned HTTP ${response.status}.`;
 
       try {
@@ -311,6 +320,7 @@ export class AzureDevOpsService {
         // Retain the fallback error message.
       }
 
+      // Preserve the existing HTTP exception mappings.
       if (response.status === 404) {
         throw new NotFoundException(errorMessage);
       }
@@ -322,10 +332,12 @@ export class AzureDevOpsService {
       throw new BadGatewayException(errorMessage);
     }
 
+    // Step 4: Handle successful responses without a body (e.g. HTTP 204).
     if (!responseBody.trim()) {
       return undefined as T;
     }
 
+    // Step 5: Parse the successful JSON response.
     try {
       return JSON.parse(responseBody) as T;
     } catch {
@@ -801,22 +813,13 @@ export class AzureDevOpsService {
 
       return item;
     } catch (error) {
-      const err = error as Error & {
-        cause?: {
-          code?: string;
-          message?: string;
-        };
-      };
+      if (error instanceof NotFoundException) {
+        return null;
+      }
+
+      const err = error as Error;
 
       this.logger.error(`Azure DevOps request failed: ${err.message}`);
-
-      this.logger.error(
-        `Underlying cause: ${err.cause?.code ?? 'UNKNOWN'} - ${
-          err.cause?.message ?? 'No additional details'
-        }`,
-      );
-
-      this.logger.error(err.stack);
 
       throw new BadGatewayException('Unable to reach Azure DevOps');
     }

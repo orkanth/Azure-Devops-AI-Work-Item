@@ -81,12 +81,19 @@ class NestJSClient:
 
             return all_items
 
-    async def get_work_item_by_id(self, work_item_id: int) -> dict:
+    async def get_work_item_by_id(self, work_item_id: int) -> dict | None:
         url = f"{settings.nestjs_api_url}/work-items/{work_item_id}"
 
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.get(url)
+
+            # A 404 means the work item does not exist.
+            if response.status_code == 404:
+                return None
+
+            # Raise exceptions for other unsuccessful responses.
             response.raise_for_status()
+
             return response.json()
 
     async def assign_work_item(
