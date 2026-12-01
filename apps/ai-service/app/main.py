@@ -14,6 +14,10 @@ from psycopg_pool import AsyncConnectionPool
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from app.services.chat_service import ChatService
+import asyncio
+from contextlib import suppress
+
+from app.services.document_ingestion_worker import DocumentIngestionWorker
 
 API_V1_PREFIX = "/api/v1"
 logger = logging.getLogger(__name__)
@@ -62,10 +66,29 @@ async def lifespan(app: FastAPI):
 
         logger.info("PostgreSQL LangGraph checkpointer initialized.")
 
+        # Start the existing document ingestion worker.
+        document_worker = DocumentIngestionWorker()
+
+        worker_task = asyncio.create_task(
+            document_worker.run_forever(),
+            name="document-ingestion-worker",
+        )
+
+        logger.info("Document ingestion worker started.")
+
         try:
             yield
+
         finally:
+            # Stop the worker gracefully.
+            worker_task.cancel()
+
+            with suppress(asyncio.CancelledError):
+                await worker_task
+
             app.state.chat_service = None
+
+            logger.info("Document ingestion worker stopped.")
             logger.info("DevFlow AI application shutting down.")
 
 

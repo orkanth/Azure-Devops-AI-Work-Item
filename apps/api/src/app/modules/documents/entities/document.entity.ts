@@ -72,4 +72,17 @@ export class DocumentEntity {
 
   @Column({ name: 'indexed_at', type: 'timestamptz', nullable: true })
   indexedAt?: Date | null;
+
+  @Column({ name: 'document_group_id', type: 'uuid' })
+  documentGroupId!: string;
+
+  @Column({ name: 'is_current', type: 'boolean', default: true })
+  isCurrent!: boolean;
+
+  @Column({
+    name: 'supersedes_document_id',
+    type: 'uuid',
+    nullable: true,
+  })
+  supersedesDocumentId?: string | null;
 }

@@ -237,6 +237,130 @@ export class DocumentsService {
     };
   }
 
+  async linkExistingDocumentAsVersion(
+    currentDocumentId: string,
+    existingDocumentId: string,
+  ) {
+    if (currentDocumentId === existingDocumentId) {
+      throw new BadRequestException(
+        'A document cannot be linked as its own version.',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(DocumentEntity);
+
+      // Lock both documents to prevent concurrent version changes.
+      const sortedIds = [currentDocumentId, existingDocumentId].sort();
+
+      const lockedDocuments = new Map<string, DocumentEntity>();
+
+      for (const id of sortedIds) {
+        const document = await repository.findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (document) {
+          lockedDocuments.set(id, document);
+        }
+      }
+
+      const currentDocument = lockedDocuments.get(currentDocumentId);
+      const existingDocument = lockedDocuments.get(existingDocumentId);
+
+      if (!currentDocument || !existingDocument) {
+        throw new NotFoundException('One or both documents were not found.');
+      }
+
+      // Both documents must belong to the same project.
+      if (currentDocument.projectId !== existingDocument.projectId) {
+        throw new BadRequestException(
+          'Documents from different projects cannot be linked.',
+        );
+      }
+
+      // The selected original must be the current version.
+      if (!currentDocument.isCurrent) {
+        throw new ConflictException(
+          'The selected original document is not the current version.',
+        );
+      }
+
+      // The existing document must be successfully indexed.
+      if (
+        existingDocument.status !== DocumentStatus.INDEXED ||
+        !existingDocument.isCurrent
+      ) {
+        throw new ConflictException(
+          'Only an indexed, current document can be linked.',
+        );
+      }
+
+      // Only standalone documents can be moved into another version group.
+      if (existingDocument.supersedesDocumentId) {
+        throw new ConflictException(
+          'The selected document already belongs to a version history.',
+        );
+      }
+
+      const existingGroupDocuments = await repository.count({
+        where: {
+          documentGroupId: existingDocument.documentGroupId,
+        },
+      });
+
+      if (existingGroupDocuments !== 1) {
+        throw new ConflictException(
+          'The selected document already has a version history.',
+        );
+      }
+
+      // Do not allow the current version to be superseded twice.
+      const pendingOrExistingSuccessor = await repository.findOne({
+        where: {
+          supersedesDocumentId: currentDocument.id,
+        },
+      });
+
+      if (pendingOrExistingSuccessor) {
+        throw new ConflictException(
+          'A successor version already exists for this document.',
+        );
+      }
+
+      // Find the next version number in the original document group.
+      const versionResult = await repository
+        .createQueryBuilder('document')
+        .select('MAX(document.version)', 'maxVersion')
+        .where('document.documentGroupId = :groupId', {
+          groupId: currentDocument.documentGroupId,
+        })
+        .getRawOne<{ maxVersion: string | null }>();
+
+      const nextVersion = Number(versionResult?.maxVersion ?? 0) + 1;
+
+      // Link the existing document without moving or re-uploading its file.
+      existingDocument.documentGroupId = currentDocument.documentGroupId;
+      existingDocument.version = nextVersion;
+      existingDocument.isCurrent = false;
+      existingDocument.supersedesDocumentId = currentDocument.id;
+
+      const linkedDocument = await repository.save(existingDocument);
+
+      return {
+        message: 'Existing document linked as a new version.',
+        documentId: linkedDocument.id,
+        fileName: linkedDocument.fileName,
+        version: linkedDocument.version,
+        documentGroupId: linkedDocument.documentGroupId,
+        isCurrent: linkedDocument.isCurrent,
+        supersedesDocumentId: linkedDocument.supersedesDocumentId,
+        status: linkedDocument.status,
+      };
+    });
+  }
+
   async findQueuedIngestionJobs() {
     return this.ingestionJobsRepository.find({
       where: {
@@ -524,5 +648,112 @@ export class DocumentsService {
       fileName: document.fileName,
       contentType: document.contentType,
     };
+  }
+
+  async activateDocumentVersion(documentId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(DocumentEntity);
+
+      // Read the candidate to identify its predecessor.
+      const candidate = await repository.findOne({
+        where: { id: documentId },
+      });
+
+      if (!candidate) {
+        throw new NotFoundException('Document version not found.');
+      }
+
+      if (!candidate.supersedesDocumentId) {
+        throw new ConflictException(
+          'This document is not linked to a previous version.',
+        );
+      }
+
+      // Lock both documents in a consistent order.
+      const documentIds = [documentId, candidate.supersedesDocumentId].sort();
+
+      const lockedDocuments = new Map<string, DocumentEntity>();
+
+      for (const id of documentIds) {
+        const document = await repository.findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (document) {
+          lockedDocuments.set(id, document);
+        }
+      }
+
+      const newVersion = lockedDocuments.get(documentId);
+      const previousVersion = lockedDocuments.get(
+        candidate.supersedesDocumentId,
+      );
+
+      if (!newVersion || !previousVersion) {
+        throw new NotFoundException(
+          'The document or its previous version was not found.',
+        );
+      }
+
+      // The candidate must still reference this predecessor.
+      if (newVersion.supersedesDocumentId !== previousVersion.id) {
+        throw new ConflictException(
+          'The document version relationship has changed.',
+        );
+      }
+
+      // Both documents must belong to the same project and group.
+      if (
+        newVersion.projectId !== previousVersion.projectId ||
+        newVersion.documentGroupId !== previousVersion.documentGroupId
+      ) {
+        throw new ConflictException(
+          'Document versions must belong to the same project and group.',
+        );
+      }
+
+      // Only successfully indexed documents can be activated.
+      if (newVersion.status !== DocumentStatus.INDEXED) {
+        throw new ConflictException(
+          'Only successfully indexed document versions can be activated.',
+        );
+      }
+
+      // Prevent activating an already-current version.
+      if (newVersion.isCurrent) {
+        throw new ConflictException(
+          'This document version is already current.',
+        );
+      }
+
+      // The predecessor must currently be active.
+      if (!previousVersion.isCurrent) {
+        throw new ConflictException(
+          'The previous document version is no longer current.',
+        );
+      }
+
+      // Switch versions within the same transaction.
+      previousVersion.isCurrent = false;
+      await repository.save(previousVersion);
+
+      newVersion.isCurrent = true;
+      await repository.save(newVersion);
+
+      return {
+        message: 'Document version activated successfully.',
+        documentId: newVersion.id,
+        fileName: newVersion.fileName,
+        version: newVersion.version,
+        previousVersion: {
+          documentId: previousVersion.id,
+          version: previousVersion.version,
+          isCurrent: previousVersion.isCurrent,
+        },
+        isCurrent: newVersion.isCurrent,
+        status: newVersion.status,
+      };
+    });
   }
 }

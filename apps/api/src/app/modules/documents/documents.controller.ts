@@ -94,4 +94,23 @@ export class DocumentsController {
       disposition: 'attachment',
     });
   }
+
+  @Post(':documentId/versions/link')
+  linkExistingDocumentAsVersion(
+    @Param('documentId', ParseUUIDPipe) currentDocumentId: string,
+    @Body('existingDocumentId', ParseUUIDPipe)
+    existingDocumentId: string,
+  ) {
+    return this.documentsService.linkExistingDocumentAsVersion(
+      currentDocumentId,
+      existingDocumentId,
+    );
+  }
+
+  @Post(':documentId/versions/activate')
+  activateDocumentVersion(
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+  ) {
+    return this.documentsService.activateDocumentVersion(documentId);
+  }
 }
