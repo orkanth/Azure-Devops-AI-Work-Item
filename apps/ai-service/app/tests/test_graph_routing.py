@@ -2,6 +2,7 @@ import pytest
 from unittest.mock import AsyncMock
 
 from app.graph.workflow import build_workflow
+from app.graph.nodes import _parse_confirmation_command
 
 
 def make_test_config(thread_id: str):
@@ -327,6 +328,22 @@ async def test_confirmation_with_wrong_work_item_id_is_rejected():
     assert users.call_count == 0
     assert generation.call_count == 0
     rag.answer_question.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("CONFIRM DELETE", ("confirm", None)),
+        ("CANCEL DELETE", ("cancel", None)),
+        ("CONFIRM DELETE #172", ("confirm", [172])),
+        ("CONFIRM DELETE #156, #155", ("confirm", [156, 155])),
+        ("CANCEL DELETE #156, #155", ("cancel", [156, 155])),
+        ("YES", ("confirm", None)),
+        ("NO", ("cancel", None)),
+    ],
+)
+def test_parse_delete_confirmation_commands(question, expected):
+    assert _parse_confirmation_command(question) == expected
 
 
 @pytest.mark.asyncio

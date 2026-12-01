@@ -505,3 +505,240 @@ async def test_cancelled_deletion_is_cleared_from_checkpoint():
 
     assert confirmation["status"] == "needs_clarification"
     assert confirmation["pending_operation"] is None
+
+
+@pytest.mark.asyncio
+async def test_bulk_confirmed_delete_executes_and_verifies_all_items():
+    llm = MagicMock()
+    llm.with_structured_output.return_value = MagicMock()
+
+    def make_tool(name, side_effect):
+        tool = MagicMock()
+        tool.name = name
+        tool.ainvoke = AsyncMock(side_effect=side_effect)
+        return tool
+
+    delete_tool = make_tool(
+        "delete_work_item",
+        [
+            {"id": 172, "deleted": True},
+            {"id": 155, "deleted": True},
+        ],
+    )
+
+    get_tool = make_tool(
+        "get_work_item_by_id",
+        [
+            {"status": "error", "status_code": 404},
+            {"status": "error", "status_code": 404},
+        ],
+    )
+
+    agent = WorkItemsAgent(
+        llm=llm,
+        tools=[
+            make_tool("get_users", []),
+            make_tool("get_work_items", []),
+            get_tool,
+            make_tool("assign_work_item", []),
+            delete_tool,
+        ],
+    )
+
+    result = await agent(
+        {
+            "confirmation_action": "confirm",
+            "pending_operation": {
+                "operation": "delete",
+                "work_item_ids": [172, 155],
+                "items": [
+                    {"work_item_id": 172, "title": "Task A"},
+                    {"work_item_id": 155, "title": "Task B"},
+                ],
+            },
+        }
+    )
+
+    assert result["status"] == "success"
+    assert result["deleted_ids"] == [172, 155]
+    assert result["failed_ids"] == []
+    assert result["total_deleted"] == 2
+    assert result["total_failed"] == 0
+
+    assert delete_tool.ainvoke.await_count == 2
+    assert get_tool.ainvoke.await_count == 2
+
+    delete_tool.ainvoke.assert_any_await({"work_item_id": 172})
+    delete_tool.ainvoke.assert_any_await({"work_item_id": 155})
+
+
+@pytest.mark.asyncio
+async def test_bulk_confirmed_delete_continues_after_failure():
+    llm = MagicMock()
+    llm.with_structured_output.return_value = MagicMock()
+
+    def make_tool(name, side_effect):
+        tool = MagicMock()
+        tool.name = name
+        tool.ainvoke = AsyncMock(side_effect=side_effect)
+        return tool
+
+    delete_tool = make_tool(
+        "delete_work_item",
+        [
+            {"id": 172, "deleted": True},
+            {
+                "status": "error",
+                "message": "Azure DevOps deletion failed.",
+            },
+            {"id": 174, "deleted": True},
+        ],
+    )
+
+    get_tool = make_tool(
+        "get_work_item_by_id",
+        [
+            {"status": "error", "status_code": 404},
+            {"status": "error", "status_code": 404},
+        ],
+    )
+
+    agent = WorkItemsAgent(
+        llm=llm,
+        tools=[
+            make_tool("get_users", []),
+            make_tool("get_work_items", []),
+            get_tool,
+            make_tool("assign_work_item", []),
+            delete_tool,
+        ],
+    )
+
+    result = await agent(
+        {
+            "confirmation_action": "confirm",
+            "pending_operation": {
+                "operation": "delete",
+                "work_item_ids": [172, 173, 174],
+                "items": [
+                    {"work_item_id": 172, "title": "Task A"},
+                    {"work_item_id": 173, "title": "Task B"},
+                    {"work_item_id": 174, "title": "Task C"},
+                ],
+            },
+        }
+    )
+
+    assert result["status"] == "error"
+    assert result["deleted_ids"] == [172, 174]
+    assert result["failed_ids"] == [173]
+    assert result["total_deleted"] == 2
+    assert result["total_failed"] == 1
+
+    # All three deletion attempts must happen.
+    assert delete_tool.ainvoke.await_count == 3
+
+    # Only successfully submitted deletions are verified.
+    assert get_tool.ainvoke.await_count == 2
+
+    assert "173" in result["agent_response"]
+
+
+@pytest.mark.asyncio
+async def test_bulk_confirmed_delete_reports_verification_failure():
+    llm = MagicMock()
+    llm.with_structured_output.return_value = MagicMock()
+
+    def make_tool(name, result):
+        tool = MagicMock()
+        tool.name = name
+        tool.ainvoke = AsyncMock(return_value=result)
+        return tool
+
+    delete_tool = make_tool(
+        "delete_work_item",
+        {"id": 172, "deleted": True},
+    )
+
+    get_tool = make_tool(
+        "get_work_item_by_id",
+        {
+            "id": 172,
+            "title": "Task A",
+            "type": "Task",
+        },
+    )
+
+    agent = WorkItemsAgent(
+        llm=llm,
+        tools=[
+            make_tool("get_users", []),
+            make_tool("get_work_items", []),
+            get_tool,
+            make_tool("assign_work_item", []),
+            delete_tool,
+        ],
+    )
+
+    result = await agent(
+        {
+            "confirmation_action": "confirm",
+            "pending_operation": {
+                "operation": "delete",
+                "work_item_ids": [172],
+                "items": [
+                    {"work_item_id": 172, "title": "Task A"},
+                ],
+            },
+        }
+    )
+
+    assert result["status"] == "error"
+    assert result["deleted_ids"] == []
+    assert result["failed_ids"] == [172]
+    assert result["total_failed"] == 1
+
+    delete_tool.ainvoke.assert_awaited_once_with({"work_item_id": 172})
+    get_tool.ainvoke.assert_awaited_once_with({"work_item_id": 172})
+
+
+@pytest.mark.asyncio
+async def test_bulk_confirmed_delete_rejects_invalid_pending_ids():
+    llm = MagicMock()
+    llm.with_structured_output.return_value = MagicMock()
+
+    def make_tool(name):
+        tool = MagicMock()
+        tool.name = name
+        tool.ainvoke = AsyncMock(return_value={})
+        return tool
+
+    delete_tool = make_tool("delete_work_item")
+    get_tool = make_tool("get_work_item_by_id")
+
+    agent = WorkItemsAgent(
+        llm=llm,
+        tools=[
+            make_tool("get_users"),
+            make_tool("get_work_items"),
+            get_tool,
+            make_tool("assign_work_item"),
+            delete_tool,
+        ],
+    )
+
+    result = await agent(
+        {
+            "confirmation_action": "confirm",
+            "pending_operation": {
+                "operation": "delete",
+                "work_item_ids": [172, 0],
+            },
+        }
+    )
+
+    assert result["status"] == "error"
+    assert result["pending_operation"] is None
+
+    delete_tool.ainvoke.assert_not_awaited()
+    get_tool.ainvoke.assert_not_awaited()

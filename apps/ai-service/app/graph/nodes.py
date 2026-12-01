@@ -32,60 +32,89 @@ def _with_conversation_turn(
 
 def _parse_confirmation_command(
     question: str,
-) -> tuple[str, int | None] | None:
+) -> tuple[str, list[int] | None] | None:
     """Parse explicit or natural confirmation and cancellation commands."""
 
-    normalized = question.strip()
+    normalized = " ".join(question.strip().upper().split())
 
-    # Explicit commands containing a work-item ID.
-    explicit_patterns = {
-        "confirm": r"^CONFIRM\s+DELETE\s+#(\d+)$",
-        "cancel": r"^CANCEL\s+DELETE\s+#(\d+)$",
+    # Explicit commands:
+    # CONFIRM DELETE
+    # CONFIRM DELETE #172
+    # CONFIRM DELETE #156, #155
+    explicit_commands = {
+        "CONFIRM DELETE": "confirm",
+        "CANCEL DELETE": "cancel",
     }
 
-    for action, pattern in explicit_patterns.items():
-        match = re.fullmatch(pattern, normalized, re.IGNORECASE)
+    for command, action in explicit_commands.items():
+        if normalized == command:
+            return action, None
 
-        if match:
-            return action, int(match.group(1))
+        if normalized.startswith(command + " "):
+            raw_ids = normalized[len(command) :].strip()
 
-    # Natural-language responses.
-    natural_patterns = {
-        "confirm": (
-            r"YES",
-            r"YES\s+PLEASE",
-            r"YES\s*,?\s*PROCEED",
-            r"YES\s*,?\s*DELETE(?:\s+IT)?",
-            r"CONFIRM",
-            r"CONFIRM\s+IT",
-            r"CONFIRM\s+DELETION",
-            r"DELETE",
-            r"DELETE\s+IT",
-            r"PROCEED",
-            r"PROCEED\s+PLEASE",
-            r"GO\s+AH(E)?AD",
-            r"DO\s+IT",
-            r"APPROVE",
-            r"APPROVED",
-            r"OK",
-            r"OKAY",
-        ),
-        "cancel": (
-            r"NO",
-            r"NO\s+THANKS",
-            r"CANCEL",
-            r"CANCEL\s+IT",
-            r"CANCEL\s+DELETION",
-            r"STOP",
-            r"DON'T\s+DELETE",
-            r"DO\s+NOT\s+DELETE",
-        ),
+            ids = []
+            for value in raw_ids.split(","):
+                value = value.strip()
+
+                if value.startswith("#"):
+                    value = value[1:].strip()
+
+                if not value.isdigit():
+                    return None
+
+                work_item_id = int(value)
+
+                if work_item_id <= 0:
+                    return None
+
+                ids.append(work_item_id)
+
+            if not ids:
+                return None
+
+            return action, list(dict.fromkeys(ids))
+
+    # Natural confirmation and cancellation commands.
+    natural_commands = {
+        "confirm": {
+            "YES",
+            "YES PLEASE",
+            "YES, PROCEED",
+            "YES PROCEED",
+            "YES, DELETE",
+            "YES DELETE",
+            "YES, DELETE IT",
+            "YES DELETE IT",
+            "CONFIRM",
+            "CONFIRM IT",
+            "CONFIRM DELETION",
+            "DELETE",
+            "DELETE IT",
+            "PROCEED",
+            "PROCEED PLEASE",
+            "GO AHEAD",
+            "DO IT",
+            "APPROVE",
+            "APPROVED",
+            "OK",
+            "OKAY",
+        },
+        "cancel": {
+            "NO",
+            "NO THANKS",
+            "CANCEL",
+            "CANCEL IT",
+            "CANCEL DELETION",
+            "STOP",
+            "DON'T DELETE",
+            "DO NOT DELETE",
+        },
     }
 
-    for action, patterns in natural_patterns.items():
-        for pattern in patterns:
-            if re.fullmatch(pattern, normalized, re.IGNORECASE):
-                return action, None
+    for action, commands in natural_commands.items():
+        if normalized in commands:
+            return action, None
 
     return None
 
@@ -112,16 +141,21 @@ def create_graph_nodes(
 
         command = _parse_confirmation_command(question)
 
-        if command:
-            action, command_id = command
+        action = None
+        command_ids = None
 
+        if command:
+            action, command_ids = command
             # A confirmation or cancellation is valid only when a deletion
             # is pending in this conversation.
             if not isinstance(pending, dict) or pending.get("operation") != "delete":
-                if command_id is not None:
+                if command_ids is not None:
+                    command_ids_text = ", ".join(
+                        f"#{item_id}" for item_id in command_ids
+                    )
                     message = (
-                        f"There is no pending deletion for work item "
-                        f"#{command_id} to {action}."
+                        f"There is no pending deletion for work items "
+                        f"{command_ids_text} to {action}."
                     )
                 else:
                     message = (
@@ -138,41 +172,62 @@ def create_graph_nodes(
                     "error": None,
                 }
 
-            # Always obtain the target ID from the stored pending operation.
-            try:
-                pending_id = int(pending.get("work_item_id"))
-            except (TypeError, ValueError):
+            # Support both legacy single-item and new bulk pending operations.
+            pending_ids = pending.get("work_item_ids")
+
+            if pending_ids is None:
+                pending_id = pending.get("work_item_id")
+                pending_ids = [pending_id] if pending_id is not None else []
+
+            # Validate all pending IDs.
+            if (
+                not isinstance(pending_ids, list)
+                or not pending_ids
+                or any(
+                    not isinstance(item_id, int)
+                    or isinstance(item_id, bool)
+                    or item_id <= 0
+                    for item_id in pending_ids
+                )
+            ):
                 return {
                     "next_agent": "clarification",
                     "intent": "clarification",
                     "status": "error",
                     "agent_response": (
-                        "The pending deletion contains an invalid work-item ID. "
+                        "The pending deletion contains invalid work-item IDs. "
                         "Please request the deletion preview again."
                     ),
                     "confirmation_action": None,
-                    "error": "Invalid pending work-item ID.",
+                    "error": "Invalid pending work-item IDs.",
                 }
 
-            # Explicit commands must match the pending work-item ID.
+            pending_ids = list(dict.fromkeys(pending_ids))
+
+            # Explicit commands must match the complete pending ID list.
             # Natural confirmations have command_id=None.
-            if command_id is not None and pending_id != command_id:
+            if command_ids is not None and set(command_ids) != set(pending_ids):
+                pending_ids_text = ", ".join(f"#{item_id}" for item_id in pending_ids)
+                command_ids_text = ", ".join(f"#{item_id}" for item_id in command_ids)
+
+                agent_response = (
+                    f"The pending deletion is for work items {pending_ids_text}, "
+                    f"not {command_ids_text}. Please confirm the correct IDs."
+                )
+
                 return {
                     "next_agent": "clarification",
                     "intent": "clarification",
                     "status": "needs_clarification",
-                    "agent_response": (
-                        f"The pending deletion is for work item #{pending_id}, "
-                        f"not #{command_id}. Please confirm the correct ID."
-                    ),
+                    "agent_response": agent_response,
                     "confirmation_action": None,
                     "error": None,
                 }
 
             if action == "cancel":
                 logger.info(
-                    "Deletion cancelled for work item #%s.",
-                    pending_id,
+                    "Deletion cancelled for work items: %s",
+                    pending_ids,
                 )
 
                 return {
@@ -180,7 +235,7 @@ def create_graph_nodes(
                     "intent": "clarification",
                     "status": "needs_clarification",
                     "agent_response": (
-                        f"Deletion of work item #{pending_id} cancelled. "
+                        f"Deletion of work items {pending_ids} cancelled. "
                         "No changes were made."
                     ),
                     "pending_operation": None,
@@ -189,8 +244,8 @@ def create_graph_nodes(
                 }
 
             logger.info(
-                "Deletion confirmation received for work item #%s.",
-                pending_id,
+                "Deletion confirmation received for work items: %s",
+                pending_ids,
             )
 
             return {
@@ -203,18 +258,20 @@ def create_graph_nodes(
 
         # Block unrelated messages while a deletion is pending.
         if isinstance(pending, dict) and pending.get("operation") == "delete":
-            pending_id = pending.get("work_item_id")
+            pending_ids = pending.get("work_item_ids")
+
+            if pending_ids is None:
+                pending_id = pending.get("work_item_id")
+                pending_ids = [pending_id] if pending_id is not None else []
 
             return {
                 "next_agent": "clarification",
                 "intent": "clarification",
                 "status": "needs_clarification",
                 "agent_response": (
-                    f"Deletion of work item #{pending_id} is awaiting confirmation. "
-                    "Reply Yes, Confirm, Delete, or Go ahead to proceed. "
-                    "Reply No or Cancel to cancel. "
-                    f"You can also use CONFIRM DELETE #{pending_id} "
-                    f"or CANCEL DELETE #{pending_id}. "
+                    f"Deletion of work items {pending_ids} is awaiting confirmation. "
+                    "Reply YES or CONFIRM to proceed with all listed items. "
+                    "Reply NO or CANCEL to cancel. "
                     "No changes have been made."
                 ),
                 "pending_operation": pending,

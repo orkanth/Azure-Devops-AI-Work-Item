@@ -332,32 +332,51 @@ PRIORITY EXTRACTION RULES:
    has not specified one.
    
    
+
 WORK ITEM DELETE RULES:
 
-1. If the user asks to delete or remove a work item,
+1. If the user asks to delete or remove work items,
    use intent "delete".
 
-2. Extract the numeric work item ID into work_item_id.
+2. Extract ALL numeric work-item IDs into work_item_ids.
 
-3. Examples:
+3. Preserve the order of IDs specified by the user.
+
+4. For a single ID:
+   - Populate work_item_ids with that ID.
+   - Also populate work_item_id with the same ID.
+
+5. For multiple IDs:
+   - Populate work_item_ids with every requested ID.
+   - Set work_item_id to None.
+
+6. Examples:
 
    "Delete #172"
    - intent: delete
    - work_item_id: 172
+   - work_item_ids: [172]
 
-   "Remove work item 180"
+   "Delete #156 and #155"
    - intent: delete
-   - work_item_id: 180
+   - work_item_id: None
+   - work_item_ids: [156, 155]
 
-4. Never invent a work item ID.
+   "Remove work items 170, 172 and 175"
+   - intent: delete
+   - work_item_id: None
+   - work_item_ids: [170, 172, 175]
 
-5. If the ID is missing or unclear, request clarification.
+7. Never invent or omit a requested work-item ID.
 
-6. A deletion request is NOT confirmation to execute
+8. If the IDs are missing or unclear, request clarification.
+
+9. A deletion request is NOT confirmation to execute
    the deletion.
 
-7. Never execute a deletion or claim that an item was
-   deleted based only on the initial request.
+10. Never execute a deletion or claim that an item was
+    deleted based only on the initial request.
+
    
 """
 
@@ -463,74 +482,146 @@ class WorkItemsAgent:
                 "work_items": [item],
             }
 
-        # Handle deletion preview. This branch must never delete the item.
+        # Handle deletion preview. This branch must never delete any item.
         if request.intent == "delete":
 
-            if request.work_item_id is None or request.work_item_id <= 0:
+            work_item_ids = request.work_item_ids or (
+                [request.work_item_id] if request.work_item_id is not None else []
+            )
+
+            # Remove duplicates while preserving the user's requested order.
+            work_item_ids = list(dict.fromkeys(work_item_ids))
+
+            if not work_item_ids:
                 return {
                     "status": "needs_clarification",
-                    "message": "Please provide a valid work item ID to delete.",
+                    "message": "Please provide at least one valid work item ID to delete.",
                 }
 
-            work_item = await self._execute_tool(
-                self.get_work_item_by_id_tool,
-                {"work_item_id": request.work_item_id},
-            )
-            logger.info(
-                "Delete preview lookup: tool=%s, result_type=%s, result=%r",
-                self.get_work_item_by_id_tool.name,
-                type(work_item).__name__,
-                work_item,
-            )
-            # The API returns None when Azure DevOps returns HTTP 404.
-            if work_item is None:
+            # Validate every ID before looking up any work items.
+            if any(
+                isinstance(work_item_id, bool)
+                or not isinstance(work_item_id, int)
+                or work_item_id <= 0
+                for work_item_id in work_item_ids
+            ):
+                return {
+                    "status": "needs_clarification",
+                    "message": "All work item IDs must be positive integers.",
+                }
+
+            work_items = []
+            not_found_ids = []
+
+            # Retrieve every requested work item. Do not create a partial preview.
+            for work_item_id in work_item_ids:
+                work_item = await self._execute_tool(
+                    self.get_work_item_by_id_tool,
+                    {"work_item_id": work_item_id},
+                )
+
+                logger.info(
+                    "Delete preview lookup: id=%s, tool=%s, result_type=%s",
+                    work_item_id,
+                    self.get_work_item_by_id_tool.name,
+                    type(work_item).__name__,
+                )
+
+                # Azure DevOps returns None when the work item is not found.
+                if work_item is None:
+                    not_found_ids.append(work_item_id)
+                    continue
+
+                # Retrieval failure: stop without creating a preview.
+                if (
+                    not isinstance(work_item, dict)
+                    or work_item.get("status") == "error"
+                ):
+                    return self._error_response(
+                        f"Unable to retrieve work item #{work_item_id} "
+                        "for deletion preview. No items have been deleted."
+                    )
+
+                if work_item.get("id") != work_item_id:
+                    return self._error_response(
+                        f"The retrieved work item ID does not match "
+                        f"the requested ID #{work_item_id}. "
+                        "No items have been deleted."
+                    )
+
+                work_items.append(work_item)
+
+            # If any requested item is missing, do not offer partial confirmation.
+            if not_found_ids:
+                missing_ids = ", ".join(f"#{item_id}" for item_id in not_found_ids)
+
                 return {
                     "status": "not_found",
                     "intent": "delete",
-                    "work_item_id": request.work_item_id,
+                    "work_item_ids": work_item_ids,
+                    "not_found_ids": not_found_ids,
                     "message": (
-                        f"Work item #{request.work_item_id} was not found "
-                        "in Azure DevOps. It may already have been deleted."
+                        f"The following work items were not found in Azure DevOps: "
+                        f"{missing_ids}.\n\n"
+                        "No deletion preview was created, and no items have been deleted. "
+                        "Please check the IDs and try again."
                     ),
                 }
 
-            # Handle actual retrieval failures.
-            if not isinstance(work_item, dict) or work_item.get("status") == "error":
-                return self._error_response(
-                    "Unable to retrieve the work item for deletion preview."
-                )
-
-            if work_item.get("id") != request.work_item_id:
-                return self._error_response(
-                    "The retrieved work item ID does not match the requested ID."
-                )
+            # Build the pending operation only after every item is validated.
+            pending_items = [
+                {
+                    "work_item_id": work_item["id"],
+                    "title": work_item.get("title") or "Untitled",
+                    "type": work_item.get("type"),
+                    "state": work_item.get("state"),
+                    "url": work_item.get("url"),
+                }
+                for work_item in work_items
+            ]
 
             pending_operation = {
                 "operation": "delete",
-                "work_item_id": request.work_item_id,
-                "title": work_item.get("title") or "Untitled",
-                "type": work_item.get("type"),
-                "state": work_item.get("state"),
-                "url": work_item.get("url"),
+                "work_item_ids": work_item_ids,
+                "items": pending_items,
             }
+
+            # Preserve legacy fields for existing single-item confirmation flows.
+            if len(pending_items) == 1:
+                pending_operation.update(
+                    {
+                        "work_item_id": pending_items[0]["work_item_id"],
+                        "title": pending_items[0]["title"],
+                        "type": pending_items[0]["type"],
+                        "state": pending_items[0]["state"],
+                        "url": pending_items[0]["url"],
+                    }
+                )
+
+            preview_lines = [
+                f"#{item['work_item_id']} - {item['title']} ({item['type']})"
+                for item in pending_items
+            ]
+
+            ids_text = ", ".join(f"#{item_id}" for item_id in work_item_ids)
+
+            message = (
+                "Please confirm deletion of the following work items:\n\n"
+                + "\n".join(preview_lines)
+                + "\n\nNo changes have been made.\n\n"
+                + f"To proceed, send: CONFIRM DELETE {ids_text}\n"
+                + f"To cancel, send: CANCEL DELETE {ids_text}"
+            )
 
             return {
                 "status": "needs_confirmation",
                 "intent": "delete",
-                "work_item_id": request.work_item_id,
-                "work_items": [work_item],
+                "work_item_id": work_item_ids[0] if len(work_item_ids) == 1 else None,
+                "work_item_ids": work_item_ids,
+                "total": len(work_items),
+                "work_items": work_items,
                 "pending_operation": pending_operation,
-                "message": (
-                    f"Please confirm deletion of work item "
-                    f"#{request.work_item_id} - "
-                    f"{pending_operation['title']} "
-                    f"({pending_operation['type']}).\n\n"
-                    "No changes have been made.\n\n"
-                    f"To proceed, send: CONFIRM DELETE "
-                    f"#{request.work_item_id}\n"
-                    f"To cancel, send: CANCEL DELETE "
-                    f"#{request.work_item_id}"
-                ),
+                "message": message,
             }
 
         # Handle single, multiple and bulk work-item assignments.
@@ -943,16 +1034,11 @@ class WorkItemsAgent:
         self,
         state: dict[str, Any],
     ) -> dict[str, Any]:
-        """Execute a previously previewed and explicitly confirmed deletion."""
+        """Execute previously previewed and explicitly confirmed deletion(s)."""
 
         pending = state.get("pending_operation")
 
-        if (
-            not isinstance(pending, dict)
-            or pending.get("operation") != "delete"
-            or not isinstance(pending.get("work_item_id"), int)
-            or pending["work_item_id"] <= 0
-        ):
+        if not isinstance(pending, dict) or pending.get("operation") != "delete":
             return {
                 "status": "error",
                 "work_item_intent": "delete",
@@ -962,8 +1048,35 @@ class WorkItemsAgent:
                 "confirmation_action": None,
             }
 
-        work_item_id = pending["work_item_id"]
-        title = pending.get("title", "Untitled")
+        # Support both bulk and legacy single-item pending operations.
+        work_item_ids = pending.get("work_item_ids")
+
+        if not work_item_ids:
+            legacy_id = pending.get("work_item_id")
+            work_item_ids = [legacy_id] if legacy_id is not None else []
+
+        # Validate all IDs before executing any deletion.
+        if (
+            not isinstance(work_item_ids, list)
+            or not work_item_ids
+            or any(
+                isinstance(work_item_id, bool)
+                or not isinstance(work_item_id, int)
+                or work_item_id <= 0
+                for work_item_id in work_item_ids
+            )
+        ):
+            return {
+                "status": "error",
+                "work_item_intent": "delete",
+                "agent_response": "No valid pending deletion was found.",
+                "error": "Invalid pending deletion IDs.",
+                "pending_operation": None,
+                "confirmation_action": None,
+            }
+
+        # Remove duplicates while preserving order.
+        work_item_ids = list(dict.fromkeys(work_item_ids))
 
         if self.delete_work_item_tool is None:
             return {
@@ -975,90 +1088,158 @@ class WorkItemsAgent:
                 "confirmation_action": None,
             }
 
-        # Execute the explicitly confirmed deletion.
-        delete_result = await self._execute_tool(
-            self.delete_work_item_tool,
-            {"work_item_id": work_item_id},
-        )
+        # Build a title lookup from the previewed items.
+        pending_items = pending.get("items", [])
+        titles_by_id = {}
 
-        if (
-            not isinstance(delete_result, dict)
-            or delete_result.get("status") == "error"
-            or delete_result.get("deleted") is not True
-            or delete_result.get("id") != work_item_id
-        ):
-            message = (
-                delete_result.get("message", "Azure DevOps deletion failed.")
-                if isinstance(delete_result, dict)
-                else "Unexpected response from the delete tool."
-            )
-
-            return {
-                "status": "error",
-                "work_item_intent": "delete",
-                "agent_response": (
-                    f"Could not confirm deletion of work item #{work_item_id}: "
-                    f"{message}"
-                ),
-                "error": message,
-                "tool_results": (
-                    [delete_result] if isinstance(delete_result, dict) else []
-                ),
-                "pending_operation": None,
-                "confirmation_action": None,
+        if isinstance(pending_items, list):
+            titles_by_id = {
+                item.get("work_item_id"): item.get("title", "Untitled")
+                for item in pending_items
+                if isinstance(item, dict)
             }
 
-        # Verify deletion by attempting to retrieve the same item.
-        verification = await self._execute_tool(
-            self.get_work_item_by_id_tool,
-            {"work_item_id": work_item_id},
-        )
+        # Backward compatibility with the original single-item structure.
+        if len(work_item_ids) == 1:
+            titles_by_id.setdefault(
+                work_item_ids[0],
+                pending.get("title", "Untitled"),
+            )
 
-        if verification is None or (
-            isinstance(verification, dict)
-            and verification.get("status") == "error"
-            and verification.get("status_code") == 404
-        ):
-            logger.info(
-                "Successfully deleted and verified work item #%s.",
+        deleted_ids = []
+        failed_ids = []
+        failure_messages = []
+        tool_results = []
+
+        # Execute and verify each deletion independently.
+        for work_item_id in work_item_ids:
+            title = titles_by_id.get(work_item_id, "Untitled")
+
+            delete_result = await self._execute_tool(
+                self.delete_work_item_tool,
+                {"work_item_id": work_item_id},
+            )
+
+            if isinstance(delete_result, dict):
+                tool_results.append(delete_result)
+
+            if (
+                not isinstance(delete_result, dict)
+                or delete_result.get("status") == "error"
+                or delete_result.get("deleted") is not True
+                or delete_result.get("id") != work_item_id
+            ):
+                message = (
+                    delete_result.get(
+                        "message",
+                        "Azure DevOps deletion failed.",
+                    )
+                    if isinstance(delete_result, dict)
+                    else "Unexpected response from the delete tool."
+                )
+
+                failed_ids.append(work_item_id)
+                failure_messages.append(f"#{work_item_id} - {message}")
+
+                logger.warning(
+                    "Deletion failed for work item #%s: %s",
+                    work_item_id,
+                    message,
+                )
+                continue
+
+            # Verify deletion by retrieving the same item.
+            verification = await self._execute_tool(
+                self.get_work_item_by_id_tool,
+                {"work_item_id": work_item_id},
+            )
+
+            if verification is None or (
+                isinstance(verification, dict)
+                and verification.get("status") == "error"
+                and verification.get("status_code") == 404
+            ):
+                deleted_ids.append(work_item_id)
+
+                logger.info(
+                    "Successfully deleted and verified work item #%s.",
+                    work_item_id,
+                )
+                continue
+
+            if isinstance(verification, dict) and verification.get("status") != "error":
+                message = (
+                    f"Azure DevOps still returns work item #{work_item_id}. "
+                    "Deletion could not be verified."
+                )
+            else:
+                message = (
+                    f"Deletion was submitted for work item #{work_item_id}, "
+                    "but verification failed. Please retrieve the item "
+                    "to check its status."
+                )
+
+            failed_ids.append(work_item_id)
+            failure_messages.append(f"#{work_item_id} - {message}")
+
+            logger.warning(
+                "Deletion verification failed for work item #%s.",
                 work_item_id,
             )
 
-            return {
-                "status": "success",
-                "work_item_intent": "delete",
-                "agent_response": (
+        # Build the final response.
+        if not failed_ids:
+            if len(deleted_ids) == 1:
+                work_item_id = deleted_ids[0]
+                title = titles_by_id.get(work_item_id, "Untitled")
+
+                response = (
                     f"Successfully deleted work item #{work_item_id} "
                     f"- {title}. Deletion was verified in Azure DevOps."
-                ),
-                "tool_results": [delete_result],
-                "error": None,
-                "pending_operation": None,
-                "confirmation_action": None,
-            }
+                )
+            else:
+                deleted_text = ", ".join(
+                    f"#{work_item_id}" for work_item_id in deleted_ids
+                )
+                response = (
+                    f"Successfully deleted all {len(deleted_ids)} work items: "
+                    f"{deleted_text}. Deletions were verified in Azure DevOps."
+                )
 
-        if isinstance(verification, dict) and verification.get("status") != "error":
-            message = (
-                f"Azure DevOps still returns work item #{work_item_id}. "
-                "Deletion could not be verified."
-            )
+            status = "success"
+            error = None
+
         else:
-            message = (
-                f"Deletion was submitted for work item #{work_item_id}, "
-                "but verification failed. Please retrieve the item to check its status."
+            deleted_text = (
+                ", ".join(f"#{item_id}" for item_id in deleted_ids)
+                if deleted_ids
+                else "None"
+            )
+            failed_text = ", ".join(f"#{item_id}" for item_id in failed_ids)
+
+            response = (
+                f"Deletion completed with errors.\n\n"
+                f"Successfully deleted and verified: {deleted_text}\n"
+                f"Failed or unverified: {failed_text}"
             )
 
-        logger.warning(
-            "Deletion verification failed for work item #%s.",
-            work_item_id,
-        )
+            if failure_messages:
+                response += "\n\nDetails:\n" + "\n".join(failure_messages)
+
+            status = "error"
+            error = response
 
         return {
-            "status": "error",
+            "status": status,
             "work_item_intent": "delete",
-            "agent_response": message,
-            "error": message,
-            "tool_results": [delete_result],
+            "agent_response": response,
+            "tool_results": tool_results,
+            "deleted_ids": deleted_ids,
+            "failed_ids": failed_ids,
+            "total_requested": len(work_item_ids),
+            "total_deleted": len(deleted_ids),
+            "total_failed": len(failed_ids),
+            "error": error,
             "pending_operation": None,
             "confirmation_action": None,
         }
