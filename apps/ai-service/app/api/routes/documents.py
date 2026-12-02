@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from app.services.document_extractor import extract_document
@@ -14,6 +13,7 @@ from pypdf import PdfReader
 router = APIRouter()
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
+
 @router.post("/documents/extract")
 async def extract_uploaded_document(
     file: UploadFile = File(...),
@@ -22,8 +22,8 @@ async def extract_uploaded_document(
         if not file.filename:
             raise HTTPException(
                 status_code=400,
-                    detail="Filename is required.",
-                )
+                detail="Filename is required.",
+            )
 
         # Step 1: Read at most 10 MB + 1 byte
         file_content = await file.read(MAX_FILE_SIZE + 1)
@@ -63,9 +63,10 @@ async def extract_uploaded_document(
 
     finally:
         await file.close()
-        
+
+
 def extract_pdf(file_content: bytes) -> dict:
-    
+
     if not file_content.startswith(b"%PDF-"):
         raise ValueError("Invalid PDF file content.")
 
@@ -83,6 +84,7 @@ async def ask_document_question(
             question=request.question,
             project_id=request.project_id,
             limit=request.limit,
+            document_reference=request.document_reference,
         )
 
         return {

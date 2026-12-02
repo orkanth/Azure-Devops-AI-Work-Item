@@ -207,10 +207,12 @@ class KnowledgeRepository:
                     SELECT id, file_name, status
                     FROM documents
                     WHERE project_id = %s
-                      AND (
-                          id = %s::uuid
-                          OR LOWER(file_name) = LOWER(%s)
-                      )
+                    AND is_current = TRUE
+                    AND status = 'indexed'
+                    AND (
+                        id = %s::uuid
+                        OR LOWER(file_name) = LOWER(%s)
+                    )
                     """,
                     (project_id, document_uuid, reference),
                 )
@@ -280,6 +282,9 @@ class KnowledgeRepository:
                     JOIN documents d
                         ON d.id = kc.document_id
                     WHERE kc.project_id = %s
+                        AND d.project_id = kc.project_id
+                        AND d.status = 'indexed'
+                        AND d.is_current = TRUE
                 """
 
                 params = [embedding, project_id]
@@ -378,6 +383,9 @@ class KnowledgeRepository:
                     JOIN documents d
                         ON d.id = kc.document_id
                     WHERE kc.project_id = %s
+                    AND d.project_id = kc.project_id
+                    AND d.status = 'indexed'
+                    AND d.is_current = TRUE
                     AND to_tsvector(
                         'simple',
                         replace(kc.content, '/', ' ')

@@ -344,12 +344,14 @@ def create_graph_nodes(
             result = await rag_agent.answer_question(
                 question=question,
                 project_id=project_id,
+                document_reference=state.get("document_reference"),
             )
 
             return _with_conversation_turn(
                 state,
                 {
                     "agent_response": result["answer"],
+                    "retrieved_context": result.get("context", ""),
                     "sources": result.get("sources", []),
                     "status": "success",
                     "error": None,
@@ -367,6 +369,7 @@ def create_graph_nodes(
                     "agent_response": (
                         "I couldn't answer the question using the project documents."
                     ),
+                    "retrieved_context": "",
                     "sources": [],
                 },
             )

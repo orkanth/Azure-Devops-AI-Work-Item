@@ -26,6 +26,7 @@ class RAGAnswerService:
         question: str,
         project_id: str,
         limit: int = 5,
+        document_reference: str | None = None,
     ) -> dict:
         """
         Retrieve relevant document chunks and generate
@@ -40,15 +41,18 @@ class RAGAnswerService:
             raise ValueError("Project ID is required.")
 
         # Step 1: Retrieve relevant document chunks.
-        # Step 1: Retrieve relevant document chunks.
         retrieval_start = time.perf_counter()
 
         try:
-            chunks = await self.retrieval_service.retrieve(
-                question=question,
+            retrieval_result = await self.retrieval_service.retrieve(
+                query=question,
                 project_id=project_id,
                 limit=limit,
+                document_reference=document_reference,
             )
+
+            chunks = retrieval_result["chunks"]
+
         except Exception:
             logger.exception("RAG retrieval failed.")
             raise

@@ -34,6 +34,7 @@ class DevFlowState(TypedDict, total=False):
     confirmation_action: str | None
 
     # RAG
+    document_reference: str | None
     retrieved_context: str
     sources: list[dict[str, Any]]
 

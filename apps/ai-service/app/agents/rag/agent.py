@@ -21,6 +21,7 @@ class RAGAgent:
         question: str,
         project_id: str,
         limit: int = 5,
+        document_reference: str | None = None,
     ) -> dict:
         """Retrieve relevant knowledge and generate a grounded answer."""
 
@@ -35,6 +36,7 @@ class RAGAgent:
             query=question.strip(),
             project_id=project_id.strip(),
             limit=limit,
+            document_reference=document_reference,
         )
 
         context = retrieval_result["context"]
@@ -49,6 +51,7 @@ class RAGAgent:
                 "project_id": project_id,
                 "sources": [],
                 "total_results": 0,
+                "context": "",
             }
 
         # 3. Build the LLM prompt.
@@ -75,6 +78,7 @@ class RAGAgent:
 
         return {
             "answer": answer,
+            "context": retrieval_result["context"],
             "project_id": project_id.strip(),
             "sources": sources,
             "total_results": retrieval_result["total_results"],

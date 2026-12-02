@@ -587,6 +587,7 @@ export class DocumentsService {
           question: dto.question,
           project_id: dto.project_id,
           limit: dto.limit,
+          document_reference: dto.document_reference,
         }),
         signal: AbortSignal.timeout(120000),
       });
