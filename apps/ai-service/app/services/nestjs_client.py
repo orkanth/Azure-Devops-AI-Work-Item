@@ -208,4 +208,63 @@ class NestJSClient:
             return response.json()
 
 
+async def get_project_documents(
+    self,
+    project_id: str,
+) -> list[dict]:
+    url = f"{settings.nestjs_api_url}/documents"
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.get(
+            url,
+            params={"project_id": project_id},
+        )
+        response.raise_for_status()
+        return response.json()
+
+
+async def get_document_by_id(
+    self,
+    document_id: str,
+) -> dict | None:
+    url = f"{settings.nestjs_api_url}/documents/{document_id}"
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.get(url)
+
+        if response.status_code == 404:
+            return None
+
+        response.raise_for_status()
+        return response.json()
+
+
+async def delete_document(
+    self,
+    document_id: str,
+    project_id: str,
+) -> dict:
+    url = f"{settings.nestjs_api_url}/documents/{document_id}"
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.delete(
+            url,
+            params={"project_id": project_id},
+        )
+        response.raise_for_status()
+        return response.json()
+
+
+async def activate_document_version(
+    self,
+    document_id: str,
+) -> dict:
+    url = f"{settings.nestjs_api_url}/documents/" f"{document_id}/versions/activate"
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(url)
+        response.raise_for_status()
+        return response.json()
+
+
 nestjs_client = NestJSClient()

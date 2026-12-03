@@ -56,7 +56,13 @@ export interface GenerationProposal {
   requested_type?: string;
   items?: GeneratedWorkItem[];
 }
-
+export interface ChatSource {
+  source: string;
+  document_id: string;
+  file_name: string;
+  page_number: number | null;
+  chunk_index: number;
+}
 export interface ChatResponse {
   conversation_id: string;
   status: 'success' | 'error' | 'completed' | 'clarification_required';
@@ -64,7 +70,7 @@ export interface ChatResponse {
   intent?: string | null;
   filters: Record<string, unknown>;
   tool_results: ChatWorkItem[];
-  sources: Array<Record<string, unknown>>;
+  sources: ChatSource[];
   clarification_options: Array<Record<string, unknown>>;
   error?: string | null;
   work_item_intent?: string | null;

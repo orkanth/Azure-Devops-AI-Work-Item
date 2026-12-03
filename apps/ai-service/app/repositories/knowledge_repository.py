@@ -119,7 +119,7 @@ class KnowledgeRepository:
                 # Verify document existence and project ownership.
                 cursor.execute(
                     """
-                    SELECT project_id
+                    SELECT project_id, status
                     FROM documents
                     WHERE id = %s
                     FOR UPDATE
@@ -128,6 +128,22 @@ class KnowledgeRepository:
                 )
 
                 document = cursor.fetchone()
+
+                if document is None:
+                    raise ValueError("Document does not exist.")
+
+                document_project_id, document_status = document
+
+                if document_project_id != project_id:
+                    raise ValueError(
+                        "Document project ID does not match chunk project ID."
+                    )
+
+                if str(document_status).lower() != "processing":
+                    raise ValueError(
+                        f"Cannot save chunks for a document with status "
+                        f"'{document_status}'. Expected 'processing'."
+                    )
 
                 if document is None:
                     raise ValueError("Document does not exist.")

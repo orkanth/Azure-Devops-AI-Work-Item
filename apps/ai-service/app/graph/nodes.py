@@ -3,6 +3,7 @@ from typing import Any, Callable
 import re
 
 from langchain_core.messages import AIMessage, HumanMessage
+from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +126,7 @@ def create_graph_nodes(
     users_agent: Any,
     rag_agent: Any,
     generation_agent: Any | None = None,
+    documents_agent: Any | None = None,
 ) -> dict[str, Callable]:
     """
     Create LangGraph nodes from the existing specialist agents.
@@ -134,35 +136,22 @@ def create_graph_nodes(
     """
 
     async def supervisor_node(state: dict[str, Any]) -> dict[str, Any]:
-        """Handle explicit and natural deletion confirmations before LLM routing."""
+        """Handle pending deletion confirmations before LLM routing."""
 
-        question = state.get("question", "").strip()
+        question = state.get("question", "")
+        question = question.strip() if isinstance(question, str) else ""
         pending = state.get("pending_operation")
 
         command = _parse_confirmation_command(question)
 
-        action = None
-        command_ids = None
-
         if command:
             action, command_ids = command
-            # A confirmation or cancellation is valid only when a deletion
-            # is pending in this conversation.
-            if not isinstance(pending, dict) or pending.get("operation") != "delete":
-                if command_ids is not None:
-                    command_ids_text = ", ".join(
-                        f"#{item_id}" for item_id in command_ids
-                    )
-                    message = (
-                        f"There is no pending deletion for work items "
-                        f"{command_ids_text} to {action}."
-                    )
-                else:
-                    message = (
-                        f"There is no pending deletion to {action}. "
-                        "Please request a deletion first."
-                    )
 
+            if not isinstance(pending, dict):
+                message = (
+                    "There is no pending deletion to confirm or cancel. "
+                    "Please request a deletion first."
+                )
                 return {
                     "next_agent": "clarification",
                     "intent": "clarification",
@@ -172,112 +161,245 @@ def create_graph_nodes(
                     "error": None,
                 }
 
-            # Support both legacy single-item and new bulk pending operations.
-            pending_ids = pending.get("work_item_ids")
+            operation = pending.get("operation")
 
-            if pending_ids is None:
-                pending_id = pending.get("work_item_id")
-                pending_ids = [pending_id] if pending_id is not None else []
+            # -------------------------------------------------
+            # DOCUMENT DELETION CONFIRMATION
+            # -------------------------------------------------
+            if operation == "delete_document":
 
-            # Validate all pending IDs.
-            if (
-                not isinstance(pending_ids, list)
-                or not pending_ids
-                or any(
-                    not isinstance(item_id, int)
-                    or isinstance(item_id, bool)
-                    or item_id <= 0
-                    for item_id in pending_ids
+                document_id = pending.get("document_id")
+                pending_project_id = pending.get("project_id")
+                current_project_id = state.get("project_id")
+
+                try:
+                    if not isinstance(document_id, str):
+                        raise ValueError("Document ID must be a string.")
+
+                    UUID(document_id)
+                except (ValueError, TypeError, AttributeError):
+                    return {
+                        "next_agent": "clarification",
+                        "intent": "clarification",
+                        "status": "error",
+                        "agent_response": (
+                            "The pending document deletion contains an invalid "
+                            "document ID. Please request the deletion preview again."
+                        ),
+                        "pending_operation": None,
+                        "confirmation_action": None,
+                        "error": "Invalid pending document ID.",
+                    }
+
+                if (
+                    not isinstance(pending_project_id, str)
+                    or not isinstance(current_project_id, str)
+                    or pending_project_id != current_project_id
+                ):
+                    return {
+                        "next_agent": "clarification",
+                        "intent": "clarification",
+                        "status": "error",
+                        "agent_response": (
+                            "The pending document deletion does not match the "
+                            "current project. Please request the deletion again."
+                        ),
+                        "pending_operation": None,
+                        "confirmation_action": None,
+                        "error": "Pending document project mismatch.",
+                    }
+
+                # Document confirmation must not contain work-item IDs.
+                if command_ids is not None:
+                    return {
+                        "next_agent": "clarification",
+                        "intent": "clarification",
+                        "status": "needs_clarification",
+                        "agent_response": (
+                            "This is a document deletion, not a work-item deletion. "
+                            "Reply YES to confirm or NO to cancel."
+                        ),
+                        "confirmation_action": None,
+                        "error": None,
+                    }
+
+                if action == "cancel":
+                    logger.info(
+                        "Document deletion cancelled: %s",
+                        document_id,
+                    )
+
+                    return {
+                        "next_agent": "clarification",
+                        "intent": "clarification",
+                        "status": "success",
+                        "agent_response": (
+                            f"Deletion of document "
+                            f"'{pending.get('file_name', document_id)}' "
+                            "has been cancelled. No changes were made."
+                        ),
+                        "pending_operation": None,
+                        "confirmation_action": None,
+                        "error": None,
+                    }
+
+                logger.info(
+                    "Document deletion confirmation received: %s",
+                    document_id,
                 )
-            ):
-                return {
-                    "next_agent": "clarification",
-                    "intent": "clarification",
-                    "status": "error",
-                    "agent_response": (
-                        "The pending deletion contains invalid work-item IDs. "
-                        "Please request the deletion preview again."
-                    ),
-                    "confirmation_action": None,
-                    "error": "Invalid pending work-item IDs.",
-                }
-
-            pending_ids = list(dict.fromkeys(pending_ids))
-
-            # Explicit commands must match the complete pending ID list.
-            # Natural confirmations have command_id=None.
-            if command_ids is not None and set(command_ids) != set(pending_ids):
-                pending_ids_text = ", ".join(f"#{item_id}" for item_id in pending_ids)
-                command_ids_text = ", ".join(f"#{item_id}" for item_id in command_ids)
-
-                agent_response = (
-                    f"The pending deletion is for work items {pending_ids_text}, "
-                    f"not {command_ids_text}. Please confirm the correct IDs."
-                )
 
                 return {
-                    "next_agent": "clarification",
-                    "intent": "clarification",
-                    "status": "needs_clarification",
-                    "agent_response": agent_response,
-                    "confirmation_action": None,
+                    "next_agent": "documents",
+                    "intent": "documents",
+                    "status": "routing",
+                    "pending_operation": pending,
+                    "confirmation_action": "confirm",
                     "error": None,
                 }
 
-            if action == "cancel":
+            # -------------------------------------------------
+            # EXISTING WORK-ITEM DELETION CONFIRMATION
+            # -------------------------------------------------
+            if operation == "delete":
+
+                pending_ids = pending.get("work_item_ids")
+
+                if pending_ids is None:
+                    pending_id = pending.get("work_item_id")
+                    pending_ids = [pending_id] if pending_id is not None else []
+
+                if (
+                    not isinstance(pending_ids, list)
+                    or not pending_ids
+                    or any(
+                        not isinstance(item_id, int)
+                        or isinstance(item_id, bool)
+                        or item_id <= 0
+                        for item_id in pending_ids
+                    )
+                ):
+                    return {
+                        "next_agent": "clarification",
+                        "intent": "clarification",
+                        "status": "error",
+                        "agent_response": (
+                            "The pending deletion contains invalid work-item IDs. "
+                            "Please request the deletion preview again."
+                        ),
+                        "confirmation_action": None,
+                        "error": "Invalid pending work-item IDs.",
+                    }
+
+                pending_ids = list(dict.fromkeys(pending_ids))
+
+                if command_ids is not None and set(command_ids) != set(pending_ids):
+                    pending_ids_text = ", ".join(
+                        f"#{item_id}" for item_id in pending_ids
+                    )
+                    command_ids_text = ", ".join(
+                        f"#{item_id}" for item_id in command_ids
+                    )
+
+                    return {
+                        "next_agent": "clarification",
+                        "intent": "clarification",
+                        "status": "needs_clarification",
+                        "agent_response": (
+                            f"The pending deletion is for work items "
+                            f"{pending_ids_text}, not {command_ids_text}. "
+                            "Please confirm the correct IDs."
+                        ),
+                        "confirmation_action": None,
+                        "error": None,
+                    }
+
+                if action == "cancel":
+                    logger.info(
+                        "Deletion cancelled for work items: %s",
+                        pending_ids,
+                    )
+
+                    return {
+                        "next_agent": "clarification",
+                        "intent": "clarification",
+                        "status": "success",
+                        "agent_response": (
+                            f"Deletion of work items {pending_ids} cancelled. "
+                            "No changes were made."
+                        ),
+                        "pending_operation": None,
+                        "confirmation_action": None,
+                        "error": None,
+                    }
+
                 logger.info(
-                    "Deletion cancelled for work items: %s",
+                    "Deletion confirmation received for work items: %s",
                     pending_ids,
                 )
 
                 return {
-                    "next_agent": "clarification",
-                    "intent": "clarification",
-                    "status": "needs_clarification",
-                    "agent_response": (
-                        f"Deletion of work items {pending_ids} cancelled. "
-                        "No changes were made."
-                    ),
-                    "pending_operation": None,
-                    "confirmation_action": None,
+                    "next_agent": "work_items",
+                    "intent": "work_items",
+                    "status": "routing",
+                    "confirmation_action": "confirm",
                     "error": None,
                 }
 
-            logger.info(
-                "Deletion confirmation received for work items: %s",
-                pending_ids,
-            )
-
-            return {
-                "next_agent": "work_items",
-                "intent": "work_items",
-                "status": "routing",
-                "confirmation_action": "confirm",
-                "error": None,
-            }
-
-        # Block unrelated messages while a deletion is pending.
-        if isinstance(pending, dict) and pending.get("operation") == "delete":
-            pending_ids = pending.get("work_item_ids")
-
-            if pending_ids is None:
-                pending_id = pending.get("work_item_id")
-                pending_ids = [pending_id] if pending_id is not None else []
-
+            # A confirmation must not execute an unrelated pending operation.
             return {
                 "next_agent": "clarification",
                 "intent": "clarification",
                 "status": "needs_clarification",
                 "agent_response": (
-                    f"Deletion of work items {pending_ids} is awaiting confirmation. "
-                    "Reply YES or CONFIRM to proceed with all listed items. "
-                    "Reply NO or CANCEL to cancel. "
-                    "No changes have been made."
+                    "There is no supported pending deletion to confirm or cancel."
                 ),
-                "pending_operation": pending,
                 "confirmation_action": None,
                 "error": None,
             }
+
+        # -------------------------------------------------
+        # BLOCK UNRELATED REQUESTS WHILE DELETION IS PENDING
+        # -------------------------------------------------
+        if isinstance(pending, dict):
+            operation = pending.get("operation")
+
+            if operation == "delete_document":
+                return {
+                    "next_agent": "clarification",
+                    "intent": "clarification",
+                    "status": "needs_clarification",
+                    "agent_response": (
+                        f"Deletion of document "
+                        f"'{pending.get('file_name', 'the selected document')}' "
+                        "is awaiting confirmation. "
+                        "Reply YES to proceed or NO to cancel. "
+                        "No changes have been made."
+                    ),
+                    "pending_operation": pending,
+                    "confirmation_action": None,
+                    "error": None,
+                }
+
+            if operation == "delete":
+                pending_ids = pending.get("work_item_ids")
+
+                if pending_ids is None:
+                    pending_id = pending.get("work_item_id")
+                    pending_ids = [pending_id] if pending_id is not None else []
+
+                return {
+                    "next_agent": "clarification",
+                    "intent": "clarification",
+                    "status": "needs_clarification",
+                    "agent_response": (
+                        f"Deletion of work items {pending_ids} is awaiting "
+                        "confirmation. Reply YES or CONFIRM to proceed. "
+                        "Reply NO or CANCEL to cancel. No changes have been made."
+                    ),
+                    "pending_operation": pending,
+                    "confirmation_action": None,
+                    "error": None,
+                }
 
         # Normal requests continue through LLM-based supervisor routing.
         result = await supervisor_agent(state)
@@ -388,6 +510,35 @@ def create_graph_nodes(
         result = await generation_agent(state)
         return _with_conversation_turn(state, result)
 
+    async def documents_node(state: dict[str, Any]) -> dict[str, Any]:
+        if documents_agent is None:
+            return _with_conversation_turn(
+                state,
+                {
+                    "status": "error",
+                    "error": "Documents Agent is not configured.",
+                    "agent_response": ("Document management is currently unavailable."),
+                },
+            )
+
+        try:
+            result = await documents_agent(state)
+            return _with_conversation_turn(state, result)
+
+        except Exception:
+            logger.exception("Documents Agent execution failed.")
+
+            return _with_conversation_turn(
+                state,
+                {
+                    "status": "error",
+                    "error": "Document management operation failed.",
+                    "agent_response": (
+                        "I couldn't complete the document management request."
+                    ),
+                },
+            )
+
     return {
         "supervisor": supervisor_node,
         "response": response_node,
@@ -395,4 +546,5 @@ def create_graph_nodes(
         "users": users_node,
         "rag": rag_node,
         "generation": generation_node,
+        "documents": documents_node,
     }

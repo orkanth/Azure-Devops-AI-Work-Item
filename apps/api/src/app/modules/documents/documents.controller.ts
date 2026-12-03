@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Delete,
   Param,
   ParseUUIDPipe,
   Post,
@@ -117,5 +118,20 @@ export class DocumentsController {
   @Get()
   findByProjectId(@Query('project_id') projectId: string) {
     return this.documentsService.findByProjectId(projectId);
+  }
+  @Delete(':documentId')
+  @HttpCode(HttpStatus.OK)
+  deleteDocument(
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Query('project_id') projectId: string,
+  ) {
+    if (!projectId?.trim()) {
+      throw new BadRequestException('Project ID is required.');
+    }
+
+    return this.documentsService.deleteDocumentVersion(
+      documentId,
+      projectId.trim(),
+    );
   }
 }

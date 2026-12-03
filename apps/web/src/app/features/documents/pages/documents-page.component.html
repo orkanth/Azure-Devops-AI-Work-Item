@@ -182,6 +182,37 @@
     </div>
 
     <div class="documents-section">
+      <!-- Document operation feedback -->
+      <div
+        *ngIf="feedback.message()"
+        class="notice"
+        [ngClass]="'notice-' + feedback.kind()"
+        role="status"
+        aria-live="polite"
+      >
+        <i
+          class="pi"
+          [ngClass]="
+            feedback.kind() === 'success'
+              ? 'pi-check-circle'
+              : feedback.kind() === 'error'
+                ? 'pi-exclamation-circle'
+                : 'pi-info-circle'
+          "
+        ></i>
+
+        <span>{{ feedback.message() }}</span>
+
+        <button
+          type="button"
+          class="notice-close"
+          (click)="feedback.clear()"
+          aria-label="Dismiss notification"
+        >
+          <i class="pi pi-times"></i>
+        </button>
+      </div>
+
       <div class="documents-heading">
         <div>
           <h2>Uploaded documents</h2>
@@ -355,8 +386,9 @@
                   <button
                     type="button"
                     class="delete-button ml-3"
-                    disabled
-                    title="Delete functionality will be implemented later"
+                    [disabled]="!!deletingDocumentId || !!activatingDocumentId"
+                    (click)="confirmDeleteVersion(document)"
+                    title="Delete document version"
                   >
                     <i class="pi pi-trash"></i>
                   </button>
@@ -377,3 +409,90 @@
     </div>
   </div>
 </section>
+<div
+  class="modal-backdrop"
+  *ngIf="documentToDelete as current"
+  (click)="cancelDeleteVersion()"
+  role="presentation"
+>
+  <section
+    class="delete-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="delete-document-title"
+    (click)="$event.stopPropagation()"
+  >
+    <div class="modal-header">
+      <div>
+        <div class="section-kicker">DOCUMENT MANAGEMENT</div>
+        <h2 id="delete-document-title">Delete document version</h2>
+        <p>This action cannot be undone.</p>
+      </div>
+
+      <button
+        type="button"
+        class="icon-button"
+        (click)="cancelDeleteVersion()"
+        [disabled]="!!deletingDocumentId"
+        aria-label="Close delete dialog"
+      >
+        <i class="pi pi-times"></i>
+      </button>
+    </div>
+
+    <div class="delete-content">
+      <div class="delete-warning-icon">
+        <i class="pi pi-exclamation-triangle"></i>
+      </div>
+
+      <div>
+        <h3>{{ current.fileName }}</h3>
+
+        <p>
+          You are about to delete version
+          <strong>{{ current.version }}</strong
+          >.
+        </p>
+
+        <p *ngIf="current.isCurrent">
+          This is the current version. If another indexed version exists, it
+          will automatically become active.
+        </p>
+
+        <p *ngIf="!current.isCurrent">
+          Only this version will be deleted. Your current version will remain
+          unchanged.
+        </p>
+      </div>
+    </div>
+
+    <p class="form-error" *ngIf="errorMessage" role="alert">
+      {{ errorMessage }}
+    </p>
+
+    <div class="modal-actions">
+      <button
+        type="button"
+        class="button button-quiet"
+        (click)="cancelDeleteVersion()"
+        [disabled]="!!deletingDocumentId"
+      >
+        Cancel
+      </button>
+
+      <button
+        type="button"
+        class="button button-danger"
+        (click)="deleteVersion()"
+        [disabled]="!!deletingDocumentId"
+      >
+        <i
+          class="pi"
+          [ngClass]="deletingDocumentId ? 'pi-spinner pi-spin' : 'pi-trash'"
+        ></i>
+
+        {{ deletingDocumentId ? 'Deleting...' : 'Delete version' }}
+      </button>
+    </div>
+  </section>
+</div>

@@ -18,6 +18,7 @@ def build_workflow(
     users_agent: Any,
     rag_agent: Any,
     generation_agent: Any | None = None,
+    documents_agent: Any | None = None,
     checkpointer: Any | None = None,
 ):
     """
@@ -30,6 +31,7 @@ def build_workflow(
         users_agent=users_agent,
         rag_agent=rag_agent,
         generation_agent=generation_agent,
+        documents_agent=documents_agent,
     )
 
     graph = StateGraph(DevFlowState)
@@ -50,6 +52,7 @@ def build_workflow(
             "users": "users",
             "rag": "rag",
             "generation": "generation",
+            "documents": "documents",
             "response": "response",
         },
     )
@@ -58,6 +61,7 @@ def build_workflow(
     graph.add_edge("work_items", END)
     graph.add_edge("users", END)
     graph.add_edge("rag", END)
+    graph.add_edge("documents", END)
     graph.add_edge("generation", END)
 
     # Save clarification/error responses before finishing.

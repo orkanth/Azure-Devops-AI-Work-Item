@@ -201,7 +201,7 @@ export class ApiService {
     formData.append('file', file);
     formData.append('projectId', request.projectId);
     formData.append('documentType', request.documentType);
-    
+
     if (request.description?.trim()) {
       formData.append('description', request.description.trim());
     }
@@ -216,5 +216,23 @@ export class ApiService {
       `${this.baseUrl}/documents/${documentId}/versions/activate`,
       {},
     );
+  }
+  deleteDocumentVersion(
+    documentId: string,
+    projectId: string,
+  ): Observable<{ message?: string; storageCleanupPending?: boolean }> {
+    const params = new HttpParams().set('project_id', projectId);
+
+    return this.http.delete<{
+      message?: string;
+      storageCleanupPending?: boolean;
+    }>(`${this.baseUrl}/documents/${documentId}`, {
+      params,
+    });
+  }
+  getDocumentContent(documentId: string) {
+    return this.http.get(`${this.baseUrl}/documents/${documentId}/content`, {
+      responseType: 'blob',
+    });
   }
 }

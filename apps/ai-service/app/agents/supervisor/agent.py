@@ -19,6 +19,7 @@ class SupervisorDecision(BaseModel):
         "users",
         "rag",
         "generation",
+        "documents",
         "clarification",
     ] = Field(description="The specialist agent that should handle the request.")
 

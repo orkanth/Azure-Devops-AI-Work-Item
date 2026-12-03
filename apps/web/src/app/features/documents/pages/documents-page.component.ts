@@ -18,7 +18,7 @@ import { TableModule } from 'primeng/table';
   styleUrl: './documents-page.component.css',
 })
 export class DocumentsPageComponent implements OnInit {
-  private readonly feedback = inject(AppFeedbackService);
+  readonly feedback = inject(AppFeedbackService);
   private readonly apiService = inject(ApiService);
 
   readonly maxFileSize = 20 * 1024 * 1024;
@@ -59,6 +59,10 @@ export class DocumentsPageComponent implements OnInit {
     { label: 'Failed', value: 'failed' },
   ];
   selectedPreviousDocumentId = '';
+
+  deletingDocumentId: string | null = null;
+  successMessage = '';
+  documentToDelete: ApiDocument | null = null;
   ngOnInit(): void {
     this.loadDocuments();
   }
@@ -77,13 +81,13 @@ export class DocumentsPageComponent implements OnInit {
         this.loadingDocuments = false;
 
         console.table(
-          this.documents.map(document => ({
+          this.documents.map((document) => ({
             documentId: document.documentId,
             fileName: document.fileName,
             version: document.version,
             documentGroupId: document.documentGroupId,
-            isCurrent: document.isCurrent
-          }))
+            isCurrent: document.isCurrent,
+          })),
         );
       },
       error: (error) => {
@@ -199,7 +203,11 @@ export class DocumentsPageComponent implements OnInit {
   }
 
   activateVersion(document: ApiDocument): void {
-    if (document.isCurrent || this.activatingDocumentId) {
+    if (
+      document.isCurrent ||
+      this.activatingDocumentId ||
+      this.deletingDocumentId
+    ) {
       return;
     }
 
@@ -214,6 +222,12 @@ export class DocumentsPageComponent implements OnInit {
     this.apiService.activateDocumentVersion(document.documentId).subscribe({
       next: () => {
         this.activatingDocumentId = null;
+
+        this.feedback.show(
+          `"${document.fileName}" Version ${document.version} is now active.`,
+          'success',
+        );
+
         this.loadDocuments();
       },
       error: (error) => {
@@ -307,5 +321,62 @@ export class DocumentsPageComponent implements OnInit {
     return this.documents.filter(
       (document) => document.isCurrent && this.isIndexed(document.status),
     );
+  }
+
+  confirmDeleteVersion(document: ApiDocument): void {
+    if (this.deletingDocumentId || this.activatingDocumentId) {
+      return;
+    }
+
+    this.documentToDelete = document;
+    this.errorMessage = '';
+  }
+
+  cancelDeleteVersion(): void {
+    if (this.deletingDocumentId) {
+      return;
+    }
+
+    this.documentToDelete = null;
+  }
+
+  deleteVersion(): void {
+    const document = this.documentToDelete;
+
+    if (!document || this.deletingDocumentId || this.activatingDocumentId) {
+      return;
+    }
+
+    this.deletingDocumentId = document.documentId;
+    this.errorMessage = '';
+    this.feedback.clear();
+
+    this.apiService
+      .deleteDocumentVersion(document.documentId, this.projectId)
+      .subscribe({
+        next: (response) => {
+          this.deletingDocumentId = null;
+          this.documentToDelete = null;
+
+          this.feedback.show(
+            response?.storageCleanupPending
+              ? 'Document version deleted. Storage cleanup is pending.'
+              : response?.message ||
+                  `Version ${document.version} deleted successfully.`,
+            response?.storageCleanupPending ? 'info' : 'success',
+          );
+
+          this.loadDocuments();
+        },
+        error: (error) => {
+          this.deletingDocumentId = null;
+
+          const message =
+            error?.error?.message || 'Unable to delete this document version.';
+
+          this.errorMessage = message;
+          this.feedback.show(message, 'error');
+        },
+      });
   }
 }

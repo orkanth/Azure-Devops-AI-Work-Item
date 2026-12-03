@@ -65,27 +65,46 @@ Result:
 - state: Active
 - Do not retain Ravi as the assignee.
 
+
 WORK ITEM ID EXTRACTION:
 
 1. If the user asks to show, view, retrieve or get
-   a specific work item by ID, use intent "get_by_id".
+   specific work items by ID, use intent "get_by_id".
 
-2. Extract the numeric ID into work_item_id.
+2. Extract ALL requested numeric IDs into work_item_ids.
 
-3. Examples:
-   - "Show item #153"
-     intent: get_by_id
-     work_item_id: 153
+3. Preserve the order of IDs specified by the user.
 
-   - "Get details of work item 120"
-     intent: get_by_id
-     work_item_id: 120
+4. For a single ID:
+   - work_item_id = the requested ID
+   - work_item_ids = [the requested ID]
 
-4. Do not use list or search when the user requests
-   one specific work item by ID.
+5. For multiple IDs:
+   - work_item_id = None
+   - work_item_ids = all requested IDs in order.
 
-5. If the user requests a specific item but its ID
-   is missing or unclear, do not invent an ID.
+6. Examples:
+
+   "Show item #153"
+   - intent: get_by_id
+   - work_item_id: 153
+   - work_item_ids: [153]
+
+   "Show #185, #184"
+   - intent: get_by_id
+   - work_item_id: None
+   - work_item_ids: [185, 184]
+
+   "Get details of #170 and #172"
+   - intent: get_by_id
+   - work_item_id: None
+   - work_item_ids: [170, 172]
+
+7. Do not use list or search when the user requests
+   specific work items by ID.
+
+8. Never invent or omit a requested work-item ID.
+
    
    
 WORK ITEM ASSIGNMENT:

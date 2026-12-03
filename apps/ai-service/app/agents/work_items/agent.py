@@ -119,31 +119,76 @@ class WorkItemsAgent:
             request.priority,
         )
 
-        # Handle retrieval of one specific work item.
+        # Handle retrieval of one or multiple specific work items.
         if request.intent == "get_by_id":
 
-            if request.work_item_id is None or request.work_item_id <= 0:
-                return {
-                    "status": "needs_clarification",
-                    "message": "Please provide a valid work item ID.",
-                }
-
-            item = await self._execute_tool(
-                self.get_work_item_by_id_tool,
-                {"work_item_id": request.work_item_id},
+            requested_ids = request.work_item_ids or (
+                [request.work_item_id] if request.work_item_id is not None else []
             )
 
-            if not isinstance(item, dict) or item.get("status") == "error":
-                return self._error_response(
-                    "Unable to retrieve the requested work item."
+            # Remove duplicates while preserving the requested order.
+            requested_ids = list(dict.fromkeys(requested_ids))
+
+            if not requested_ids or any(
+                not isinstance(item_id, int) or item_id <= 0
+                for item_id in requested_ids
+            ):
+                return {
+                    "status": "needs_clarification",
+                    "message": "Please provide valid work item IDs.",
+                }
+
+            work_items = []
+            failed_ids = []
+
+            for item_id in requested_ids:
+
+                item = await self._execute_tool(
+                    self.get_work_item_by_id_tool,
+                    {"work_item_id": item_id},
+                )
+
+                if (
+                    not isinstance(item, dict)
+                    or item.get("status") == "error"
+                    or item.get("id") != item_id
+                ):
+                    failed_ids.append(item_id)
+                    continue
+
+                work_items.append(item)
+
+            if not work_items:
+                return {
+                    "status": "not_found",
+                    "intent": "get_by_id",
+                    "total": 0,
+                    "work_items": [],
+                    "failed_ids": failed_ids,
+                    "message": (
+                        "Could not retrieve the requested work items: "
+                        + ", ".join(f"#{item_id}" for item_id in failed_ids)
+                    ),
+                }
+
+            message = (
+                f"Successfully retrieved {len(work_items)} "
+                f"of {len(requested_ids)} requested work items."
+            )
+
+            if failed_ids:
+                message += "\nCould not retrieve: " + ", ".join(
+                    f"#{item_id}" for item_id in failed_ids
                 )
 
             return {
                 "status": "success",
                 "intent": "get_by_id",
-                "work_item_id": request.work_item_id,
-                "total": 1,
-                "work_items": [item],
+                "work_item_ids": requested_ids,
+                "total": len(work_items),
+                "work_items": work_items,
+                "failed_ids": failed_ids,
+                "message": message,
             }
 
         # Handle deletion preview. This branch must never delete any item.

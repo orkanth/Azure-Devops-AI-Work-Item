@@ -23,9 +23,10 @@ import { ApiService } from '../../../core/services/api.service';
 
 import { ChatService } from '../data-access/chat.service';
 import { environment } from '../../../../environments/environment';
-
+import { marked } from 'marked';
 import {
   ChatResponse,
+  ChatSource,
   GeneratedWorkItem,
   PublishedWorkItem,
 } from '../models/chat.model';
@@ -347,5 +348,64 @@ export class OverviewPageComponent implements OnInit {
 
   getAzureBoardsUrl(workItemId: number): string {
     return `https://dev.azure.com/Koundeep/${environment.projectId}/_workitems/edit/${workItemId}`;
+  }
+  openSourceDocument(source: ChatSource): void {
+    this.apiService.getDocumentContent(source.document_id).subscribe({
+      next: (blob) => {
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+
+        link.href = url;
+        link.download = source.file_name;
+        link.click();
+
+        window.URL.revokeObjectURL(url);
+      },
+      error: () => {
+        this.chatError.set('Unable to download the source document.');
+      },
+    });
+  }
+
+  renderMarkdown(content: string | null | undefined): string {
+    if (!content) {
+      return '';
+    }
+
+    return marked.parse(content, {
+      async: false,
+      gfm: true,
+      breaks: true,
+    }) as string;
+  }
+
+  uniqueSources(sources: ChatSource[] | null | undefined): ChatSource[] {
+    if (!sources?.length) {
+      return [];
+    }
+
+    return Array.from(
+      new Map(sources.map((source) => [source.document_id, source])).values(),
+    );
+  }
+
+  getCitedSources(response: ChatResponse): ChatSource[] {
+    const answer = response.agent_response ?? '';
+
+    const citedSourceNumbers = new Set(
+      [...answer.matchAll(/\[Source\s+(\d+)\]/gi)].map((match) =>
+        Number(match[1]),
+      ),
+    );
+
+    if (!citedSourceNumbers.size) {
+      return [];
+    }
+
+    return (response.sources ?? []).filter((source) => {
+      const match = source.source.match(/^Source\s+(\d+)$/i);
+
+      return match && citedSourceNumbers.has(Number(match[1]));
+    });
   }
 }

@@ -476,44 +476,103 @@ export class DocumentsService {
   async claimNextIngestionJob(): Promise<DocumentIngestionJobEntity | null> {
     return this.dataSource.transaction(async (manager) => {
       const jobsRepository = manager.getRepository(DocumentIngestionJobEntity);
+
       const documentsRepository = manager.getRepository(DocumentEntity);
 
-      const job = await jobsRepository
-        .createQueryBuilder('job')
-        .where('job.status = :status', {
-          status: IngestionJobStatus.QUEUED,
-        })
-        .andWhere('job.attemptCount < job.maxAttempts')
-        .orderBy('job.createdAt', 'ASC')
-        .setLock('pessimistic_write')
-        .setOnLocked('skip_locked')
-        .getOne();
+      // Avoid repeatedly selecting jobs claimed by another worker.
+      const skippedJobIds: string[] = [];
 
-      if (!job) {
-        console.log('No queued ingestion jobs available.');
-        return null;
+      while (true) {
+        // 1. Find the next candidate without acquiring a lock.
+        const query = jobsRepository
+          .createQueryBuilder('job')
+          .where('job.status = :status', {
+            status: IngestionJobStatus.QUEUED,
+          })
+          .andWhere('job.attemptCount < job.maxAttempts')
+          .orderBy('job.createdAt', 'ASC');
+
+        if (skippedJobIds.length > 0) {
+          query.andWhere('job.id NOT IN (:...skippedJobIds)', {
+            skippedJobIds,
+          });
+        }
+
+        const candidate = await query.getOne();
+
+        if (!candidate) {
+          console.log('No queued ingestion jobs available.');
+          return null;
+        }
+
+        // 2. Lock the document first.
+        const document = await documentsRepository.findOne({
+          where: { id: candidate.documentId },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!document) {
+          throw new NotFoundException(
+            `Document ${candidate.documentId} associated with job ${candidate.id} was not found.`,
+          );
+        }
+
+        // 3. Lock the job second.
+        const job = await jobsRepository.findOne({
+          where: { id: candidate.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (
+          !job ||
+          job.status !== IngestionJobStatus.QUEUED ||
+          job.attemptCount >= job.maxAttempts
+        ) {
+          skippedJobIds.push(candidate.id);
+          continue;
+        }
+
+        // 4. Validate that the document is eligible for ingestion.
+        const eligibleStatuses = [
+          DocumentStatus.UPLOADED,
+          DocumentStatus.PENDING,
+        ];
+
+        if (!eligibleStatuses.includes(document.status)) {
+          throw new ConflictException(
+            `Cannot claim ingestion for document with status: ${document.status}`,
+          );
+        }
+
+        // 5. Claim the job.
+        job.status = IngestionJobStatus.PROCESSING;
+        job.attemptCount += 1;
+        job.startedAt = new Date();
+        job.errorMessage = null;
+
+        await jobsRepository.save(job);
+
+        // 6. Update the document within the same transaction.
+        document.status = DocumentStatus.PROCESSING;
+
+        await documentsRepository.save(document);
+
+        // 7. Return the claimed job with document details.
+        const claimedJob = await jobsRepository.findOne({
+          where: { id: job.id },
+          relations: { document: true },
+        });
+
+        if (!claimedJob) {
+          throw new NotFoundException(
+            'Claimed ingestion job could not be retrieved.',
+          );
+        }
+
+        console.log('Claimed ingestion job:', claimedJob.id);
+
+        return claimedJob;
       }
-
-      job.status = IngestionJobStatus.PROCESSING;
-      job.attemptCount += 1;
-      job.startedAt = new Date();
-      job.errorMessage = null;
-
-      await jobsRepository.save(job);
-
-      await documentsRepository.update(
-        { id: job.documentId },
-        { status: DocumentStatus.PROCESSING },
-      );
-
-      const claimedJob = await jobsRepository.findOne({
-        where: { id: job.id },
-        relations: { document: true },
-      });
-
-      console.log('Claimed ingestion job:', claimedJob?.id);
-
-      return claimedJob;
     });
   }
 
@@ -525,33 +584,19 @@ export class DocumentsService {
 
       const documentsRepository = manager.getRepository(DocumentEntity);
 
-      // 1. Find and lock the ingestion job.
-      const job = await jobsRepository.findOne({
+      // 1. Find the job to identify its document.
+      // This is an initial read, not a lock.
+      const existingJob = await jobsRepository.findOne({
         where: { id: jobId },
-        lock: { mode: 'pessimistic_write' },
       });
 
-      if (!job) {
+      if (!existingJob) {
         throw new NotFoundException(`Ingestion job ${jobId} not found`);
       }
 
-      // 2. Only processing jobs can be completed.
-      if (job.status !== IngestionJobStatus.PROCESSING) {
-        throw new ConflictException(
-          `Cannot complete job with status: ${job.status}`,
-        );
-      }
-
-      // 3. Mark the ingestion job as completed.
-      job.status = IngestionJobStatus.COMPLETED;
-      job.completedAt = new Date();
-      job.errorMessage = null;
-
-      await jobsRepository.save(job);
-
-      // 4. Update the associated document.
+      // 2. Lock the document first.
       const document = await documentsRepository.findOne({
-        where: { id: job.documentId },
+        where: { id: existingJob.documentId },
         lock: { mode: 'pessimistic_write' },
       });
 
@@ -561,11 +606,45 @@ export class DocumentsService {
         );
       }
 
+      if (document.status !== DocumentStatus.PROCESSING) {
+        throw new ConflictException(
+          `Cannot complete ingestion for document with status: ${document.status}`,
+        );
+      }
+
+      // 3. Lock and validate the ingestion job.
+      const job = await jobsRepository.findOne({
+        where: { id: jobId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!job) {
+        throw new NotFoundException(`Ingestion job ${jobId} not found`);
+      }
+
+      if (
+        job.status !== IngestionJobStatus.PROCESSING ||
+        job.documentId !== document.id
+      ) {
+        throw new ConflictException(
+          'The ingestion job is no longer valid for this document.',
+        );
+      }
+
+      // 4. Mark the ingestion job as completed.
+      job.status = IngestionJobStatus.COMPLETED;
+      job.completedAt = new Date();
+      job.errorMessage = null;
+
+      await jobsRepository.save(job);
+
+      // 5. Update the associated document.
       document.status = DocumentStatus.INDEXED;
       document.indexedAt = new Date();
 
       await documentsRepository.save(document);
 
+      // 6. Activate the new version when appropriate.
       if (document.supersedesDocumentId) {
         const previousDocument = await documentsRepository.findOne({
           where: { id: document.supersedesDocumentId },
@@ -587,11 +666,19 @@ export class DocumentsService {
         }
       }
 
-      // 5. Return the completed job with document details.
-      return jobsRepository.findOne({
+      // 7. Return the completed job with document details.
+      const completedJob = await jobsRepository.findOne({
         where: { id: job.id },
         relations: { document: true },
-      }) as Promise<DocumentIngestionJobEntity>;
+      });
+
+      if (!completedJob) {
+        throw new NotFoundException(
+          'Completed ingestion job could not be retrieved.',
+        );
+      }
+
+      return completedJob;
     });
   }
 
@@ -604,27 +691,53 @@ export class DocumentsService {
 
       const documentsRepository = manager.getRepository(DocumentEntity);
 
-      // 1. Find and lock the job.
+      // 1. Read the job to identify its document.
+      const existingJob = await jobsRepository.findOne({
+        where: { id: jobId },
+      });
+
+      if (!existingJob) {
+        throw new NotFoundException(`Ingestion job ${jobId} not found`);
+      }
+
+      // 2. Lock the document first.
+      const document = await documentsRepository.findOne({
+        where: { id: existingJob.documentId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!document) {
+        throw new NotFoundException(
+          'Document associated with job was not found.',
+        );
+      }
+
+      if (document.status !== DocumentStatus.PROCESSING) {
+        throw new ConflictException(
+          `Cannot fail ingestion for document with status: ${document.status}`,
+        );
+      }
+
+      // 3. Lock and validate the job.
       const job = await jobsRepository.findOne({
         where: { id: jobId },
         lock: { mode: 'pessimistic_write' },
       });
 
-      if (!job) {
-        throw new NotFoundException(`Ingestion job ${jobId} not found`);
-      }
-
-      // 2. Only processing jobs can fail.
-      if (job.status !== IngestionJobStatus.PROCESSING) {
+      if (
+        !job ||
+        job.status !== IngestionJobStatus.PROCESSING ||
+        job.documentId !== document.id
+      ) {
         throw new ConflictException(
-          `Cannot fail job with status: ${job.status}`,
+          'The ingestion job is no longer valid for this document.',
         );
       }
 
-      // 3. Store the error.
+      // 4. Store the error.
       job.errorMessage = errorMessage;
-      console.log('Before save:', job.errorMessage);
-      // 4. Decide whether to retry or permanently fail.
+
+      // 5. Decide whether to retry.
       const canRetry = job.attemptCount < job.maxAttempts;
 
       job.status = canRetry
@@ -636,24 +749,29 @@ export class DocumentsService {
       }
 
       await jobsRepository.save(job);
-      // 5. Update the associated document.
-      await documentsRepository.update(
-        { id: job.documentId },
-        {
-          status: canRetry ? DocumentStatus.PENDING : DocumentStatus.FAILED,
-          indexedAt: null,
-        },
-      );
 
-      // 6. Return the updated job.
+      // 6. Update document status.
+      document.status = canRetry
+        ? DocumentStatus.PENDING
+        : DocumentStatus.FAILED;
+
+      document.indexedAt = null;
+
+      await documentsRepository.save(document);
+
+      // 7. Return updated job.
       const updatedJob = await jobsRepository.findOne({
         where: { id: job.id },
         relations: { document: true },
       });
 
-      console.log('After reload:', updatedJob?.errorMessage);
+      if (!updatedJob) {
+        throw new NotFoundException(
+          'Updated ingestion job could not be retrieved.',
+        );
+      }
 
-      return updatedJob as DocumentIngestionJobEntity;
+      return updatedJob;
     });
   }
 
@@ -742,6 +860,7 @@ export class DocumentsService {
     return this.dataSource.transaction(async (manager) => {
       const repository = manager.getRepository(DocumentEntity);
 
+      // 1. Find the requested version.
       const candidate = await repository.findOne({
         where: { id: documentId },
       });
@@ -750,18 +869,20 @@ export class DocumentsService {
         throw new NotFoundException('Document version not found.');
       }
 
+      // 2. Validate the requested version.
       if (candidate.status !== DocumentStatus.INDEXED) {
         throw new ConflictException(
           'Only successfully indexed versions can be activated.',
         );
       }
 
+      // 3. Lock all versions in this document group.
       const groupDocuments = await repository.find({
         where: {
           projectId: candidate.projectId,
           documentGroupId: candidate.documentGroupId,
         },
-        order: { version: 'ASC' },
+        order: { id: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
 
@@ -769,24 +890,175 @@ export class DocumentsService {
         throw new NotFoundException('Document version history was not found.');
       }
 
-      if (candidate.isCurrent) {
+      // 4. Revalidate the candidate after acquiring locks.
+      const lockedCandidate = groupDocuments.find(
+        (document) => document.id === documentId,
+      );
+
+      if (!lockedCandidate) {
+        throw new NotFoundException(
+          'Document version not found in this group.',
+        );
+      }
+
+      if (lockedCandidate.status !== DocumentStatus.INDEXED) {
+        throw new ConflictException(
+          'Only successfully indexed versions can be activated.',
+        );
+      }
+
+      if (lockedCandidate.isCurrent) {
         throw new ConflictException('This version is already current.');
       }
 
-      for (const document of groupDocuments) {
-        document.isCurrent = document.id === candidate.id;
-      }
+      // 5. Deactivate the existing current version first.
+      await repository
+        .createQueryBuilder()
+        .update(DocumentEntity)
+        .set({ isCurrent: false })
+        .where('projectId = :projectId', {
+          projectId: lockedCandidate.projectId,
+        })
+        .andWhere('documentGroupId = :groupId', {
+          groupId: lockedCandidate.documentGroupId,
+        })
+        .andWhere('isCurrent = :isCurrent', {
+          isCurrent: true,
+        })
+        .execute();
 
-      await repository.save(groupDocuments);
+      // 6. Activate the requested version.
+      await repository
+        .createQueryBuilder()
+        .update(DocumentEntity)
+        .set({ isCurrent: true })
+        .where('id = :documentId', {
+          documentId: lockedCandidate.id,
+        })
+        .execute();
 
       return {
         message: 'Document version activated successfully.',
-        documentId: candidate.id,
-        fileName: candidate.fileName,
-        version: candidate.version,
+        documentId: lockedCandidate.id,
+        fileName: lockedCandidate.fileName,
+        version: lockedCandidate.version,
         isCurrent: true,
-        status: candidate.status,
+        status: lockedCandidate.status,
       };
     });
+  }
+
+  async deleteDocumentVersion(documentId: string, projectId: string) {
+    if (!projectId?.trim()) {
+      throw new BadRequestException('Project ID is required.');
+    }
+
+    const normalizedProjectId = projectId.trim();
+
+    // Keep storage details outside the transaction.
+    let storageKey = '';
+
+    const result = await this.dataSource.transaction(async (manager) => {
+      const documentsRepository = manager.getRepository(DocumentEntity);
+
+      // 1. Find and lock the requested document.
+      const document = await documentsRepository.findOne({
+        where: { id: documentId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!document) {
+        throw new NotFoundException(`Document ${documentId} was not found.`);
+      }
+
+      // 2. Validate project ownership BEFORE making changes.
+      if (document.projectId !== normalizedProjectId) {
+        throw new NotFoundException(
+          'Document was not found in the specified project.',
+        );
+      }
+
+      storageKey = document.storageKey;
+
+      // 3. Lock all versions belonging to this document group.
+      const groupDocuments = await documentsRepository.find({
+        where: {
+          projectId: document.projectId,
+          documentGroupId: document.documentGroupId,
+        },
+        order: {
+          version: 'DESC',
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      // 4. Find the best replacement if deleting the current version.
+      const replacement = document.isCurrent
+        ? groupDocuments.find(
+            (item) =>
+              item.id !== document.id && item.status === DocumentStatus.INDEXED,
+          )
+        : undefined;
+
+      // 5. Clear the current flag before activating another version.
+      if (document.isCurrent) {
+        for (const item of groupDocuments) {
+          item.isCurrent = false;
+        }
+
+        await documentsRepository.save(groupDocuments);
+      }
+
+      // 6. Delete all RAG chunks belonging to this document.
+      await manager.query(
+        `
+      DELETE FROM knowledge_chunks
+      WHERE document_id = $1
+      `,
+        [document.id],
+      );
+
+      // 7. Delete the document.
+      // Associated ingestion jobs are deleted through ON DELETE CASCADE.
+      await documentsRepository.remove(document);
+
+      // 8. Activate the highest-version remaining indexed document.
+      if (replacement) {
+        replacement.isCurrent = true;
+        await documentsRepository.save(replacement);
+      }
+
+      return {
+        deletedDocumentId: document.id,
+        deletedVersion: document.version,
+        documentGroupId: document.documentGroupId,
+        activatedDocumentId: replacement?.id ?? null,
+        activatedVersion: replacement?.version ?? null,
+      };
+    });
+
+    // 9. Delete the physical file only after the database commits.
+    let storageCleanupPending = false;
+
+    try {
+      await this.storageProvider.delete(storageKey);
+    } catch (error) {
+      storageCleanupPending = true;
+
+      Logger.error(
+        `Document ${documentId} was deleted from the database, but its physical file could not be deleted. Storage key: ${storageKey}`,
+        error instanceof Error ? error.stack : String(error),
+        DocumentsService.name,
+      );
+    }
+
+    return {
+      success: true,
+      message: storageCleanupPending
+        ? 'Document deleted from the database. Physical file cleanup is pending.'
+        : 'Document version deleted successfully.',
+      ...result,
+      storageCleanupPending,
+    };
   }
 }

@@ -7,15 +7,13 @@ AGENT_ROUTES = {
     "users": "users",
     "rag": "rag",
     "generation": "generation",
+    "documents": "documents",
 }
 
 
 def route_after_supervisor(state: dict[str, Any]) -> str:
     """
     Select the next node based on the Supervisor decision.
-
-    Specialist requests go to their respective agents.
-    Clarifications, errors, and invalid routes go to response.
     """
 
     status = state.get("status")

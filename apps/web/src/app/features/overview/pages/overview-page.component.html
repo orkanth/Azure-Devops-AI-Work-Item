@@ -51,10 +51,14 @@
           <span class="response-status">Completed</span>
         </div>
 
-        <p>{{ response.agent_response }}</p>
+        <div
+          class="agent-response"
+          [innerHTML]="renderMarkdown(response.agent_response)"
+        ></div>
       </div>
     </div>
 
+    <!-- Generated work items -->
     @if (response.proposal?.items?.length) {
       <div class="results-header">
         <div>
@@ -85,12 +89,6 @@
 
             <h4>{{ item.title }}</h4>
 
-            @if (item.description) {
-              <p class="generated-description">
-                {{ item.description }}
-              </p>
-            } 
-
             @if (getPublishedWorkItem(item); as published) {
               <div class="work-item-footer">
                 @if (published.url) {
@@ -103,9 +101,9 @@
                     <i class="pi pi-external-link"></i>
                   </a>
                 } @else {
-                  <span class="work-item-id"
-                    >Published #{{ published.id }}</span
-                  >
+                  <span class="work-item-id">
+                    Published #{{ published.id }}
+                  </span>
                 }
               </div>
             }
@@ -114,8 +112,8 @@
       </div>
     }
 
-    <!-- Work item results -->
-    @if (response.tool_results?.length) {
+    <!-- Retrieved work items -->
+    @if (response.intent === 'work_items' && response.tool_results?.length) {
       <div class="results-header">
         <div>
           <h3>Work items</h3>
@@ -151,9 +149,7 @@
             <div class="work-item-meta">
               <span class="type-label">{{ item.type }}</span>
               <span class="meta-separator">·</span>
-              <span>
-                {{ item.assignedTo || 'Unassigned' }}
-              </span>
+              <span>{{ item.assignedTo || 'Unassigned' }}</span>
             </div>
 
             @if (item.url) {
@@ -166,6 +162,7 @@
           </article>
         }
       </div>
+
       @if (response.tool_results.length > visibleWorkItemCount()) {
         <div class="show-more-container">
           <button
@@ -178,6 +175,28 @@
           </button>
         </div>
       }
+    }
+
+    <!-- RAG Sources -->
+    @if (response.intent === 'rag' && getCitedSources(response).length) {
+      <div class="source-documents">
+        <h3>
+          <i class="pi pi-book"></i>
+          Sources
+        </h3>
+
+        @for (source of getCitedSources(response); track source.document_id) {
+          <button
+            type="button"
+            class="source-document-link"
+            (click)="openSourceDocument(source)"
+          >
+            <i class="pi pi-file-word"></i>
+            <span>{{ source.file_name }}</span>
+            <i class="pi pi-download"></i>
+          </button>
+        }
+      </div>
     }
   </section>
 }

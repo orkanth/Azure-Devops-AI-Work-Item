@@ -4,6 +4,16 @@ from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 
 
+class PendingOperation(TypedDict, total=False):
+    operation: str
+    document_id: str
+    file_name: str
+    project_id: str
+    work_item_id: int
+    work_item_ids: list[int]
+    message: str
+
+
 class DevFlowState(TypedDict, total=False):
     # User request
     question: str
@@ -29,7 +39,7 @@ class DevFlowState(TypedDict, total=False):
     agent_response: str
 
     # Pending operation awaiting explicit user confirmation
-    pending_operation: dict[str, Any] | None
+    pending_operation: PendingOperation | None
 
     # Explicit confirmation or cancellation of a pending operation
     confirmation_action: str | None
