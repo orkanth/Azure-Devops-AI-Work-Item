@@ -237,6 +237,37 @@ export class DocumentsService {
     };
   }
 
+  async findByProjectId(projectId: string) {
+    if (!projectId?.trim()) {
+      throw new BadRequestException('Project ID is required.');
+    }
+
+    const documents = await this.documentsRepository.find({
+      where: {
+        projectId: projectId.trim(),
+      },
+      order: {
+        uploadedAt: 'DESC',
+      },
+    });
+
+    return documents.map((document) => ({
+      documentId: document.id,
+      fileName: document.fileName,
+      projectId: document.projectId,
+      documentType: document.documentType,
+      description: document.description,
+      fileSize: document.sizeBytes,
+      version: document.version,
+      status: document.status,
+      isCurrent: document.isCurrent,
+      documentGroupId: document.documentGroupId,
+      supersedesDocumentId: document.supersedesDocumentId,
+      uploadedAt: document.uploadedAt,
+      indexedAt: document.indexedAt,
+    }));
+  }
+
   async linkExistingDocumentAsVersion(
     currentDocumentId: string,
     existingDocumentId: string,
@@ -570,66 +601,66 @@ export class DocumentsService {
     });
   }
 
-    async askQuestion(
-      dto: AskDocumentQuestionDto,
-    ): Promise<AskDocumentQuestionResponse> {
-      const aiServiceUrl = this.configService
-        .get<string>('AI_SERVICE_URL', 'http://localhost:8000')
-        .replace(/\/+$/, '');
+  async askQuestion(
+    dto: AskDocumentQuestionDto,
+  ): Promise<AskDocumentQuestionResponse> {
+    const aiServiceUrl = this.configService
+      .get<string>('AI_SERVICE_URL', 'http://localhost:8000')
+      .replace(/\/+$/, '');
 
-      try {
-        const response = await fetch(`${aiServiceUrl}/api/v1/documents/ask`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            question: dto.question,
-            project_id: dto.project_id,
-            limit: dto.limit,
-            document_reference: dto.document_reference,
-          }),
-          signal: AbortSignal.timeout(120000),
-        });
+    try {
+      const response = await fetch(`${aiServiceUrl}/api/v1/documents/ask`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          question: dto.question,
+          project_id: dto.project_id,
+          limit: dto.limit,
+          document_reference: dto.document_reference,
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
 
-        if (!response.ok) {
-          const errorBody = await response.text();
-
-          this.logger.error(
-            `AI document service returned HTTP ${response.status}: ${errorBody}`,
-          );
-
-          throw new BadGatewayException(
-            'Document question-answering service could not process the request.',
-          );
-        }
-
-        const result = (await response.json()) as AiServiceResponse;
-
-        return result.data;
-      } catch (error: unknown) {
-        if (error instanceof BadGatewayException) {
-          throw error;
-        }
-
-        if (error instanceof Error && error.name === 'TimeoutError') {
-          this.logger.error('Document question-answering request timed out.');
-
-          throw new ServiceUnavailableException(
-            'Document question-answering took too long. Please try again.',
-          );
-        }
+      if (!response.ok) {
+        const errorBody = await response.text();
 
         this.logger.error(
-          'Could not connect to document question-answering service.',
-          error instanceof Error ? error.stack : undefined,
+          `AI document service returned HTTP ${response.status}: ${errorBody}`,
         );
 
-        throw new ServiceUnavailableException(
-          'Document question-answering service is currently unavailable.',
+        throw new BadGatewayException(
+          'Document question-answering service could not process the request.',
         );
       }
+
+      const result = (await response.json()) as AiServiceResponse;
+
+      return result.data;
+    } catch (error: unknown) {
+      if (error instanceof BadGatewayException) {
+        throw error;
+      }
+
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        this.logger.error('Document question-answering request timed out.');
+
+        throw new ServiceUnavailableException(
+          'Document question-answering took too long. Please try again.',
+        );
+      }
+
+      this.logger.error(
+        'Could not connect to document question-answering service.',
+        error instanceof Error ? error.stack : undefined,
+      );
+
+      throw new ServiceUnavailableException(
+        'Document question-answering service is currently unavailable.',
+      );
     }
+  }
 
   async getDocumentContent(documentId: string) {
     const document = await this.documentsRepository.findOne({

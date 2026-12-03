@@ -7,6 +7,7 @@ from langgraph.graph.message import add_messages
 class DevFlowState(TypedDict, total=False):
     # User request
     question: str
+    provider: str
     project_id: str
     conversation_id: str
 

@@ -39,6 +39,7 @@ class ChatService:
         self,
         question: str,
         conversation_id: str | None = None,
+        provider: str = "azure_devops",
         project_id: str | None = None,
     ) -> dict[str, Any]:
         """Execute a user request using the LangGraph workflow."""
@@ -60,6 +61,7 @@ class ChatService:
         input_state = {
             "question": question.strip(),
             "conversation_id": conversation_id,
+            "provider": provider,
         }
 
         if project_id:

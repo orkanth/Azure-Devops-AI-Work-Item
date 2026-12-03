@@ -1,97 +1,355 @@
 <section class="page-heading-row">
   <div>
     <div class="eyebrow">
-      <span class="eyebrow-sparkle"><i class="pi pi-file-import" aria-hidden="true"></i></span>
+      <span class="eyebrow-sparkle">
+        <i class="pi pi-file-import" aria-hidden="true"></i>
+      </span>
       KNOWLEDGE BASE
     </div>
     <h1>Documents &amp; RAG</h1>
     <p class="welcome-subtitle">
-      Add technical specifications to ground generated work items in your requirements.
+      Manage technical specifications and ground AI responses in your
+      requirements.
     </p>
   </div>
 </section>
 
 <section class="document-layout">
-  <div class="document-main-card">
-    <div class="document-card-title">
-      <div class="command-icon"><i class="pi pi-cloud-upload" aria-hidden="true"></i></div>
-      <div>
-        <h2>Upload a technical document</h2>
-        <p>Supported formats: PDF and Word (.docx)</p>
+  <aside class="document-side-card">
+    <div class="knowledge-header">
+      <div class="side-card-icon">
+        <i class="pi pi-database"></i>
+      </div>
+
+      <div class="knowledge-title">
+        <h3>Knowledge base status</h3>
+        <p>Document processing and retrieval services</p>
+      </div>
+
+      <span class="knowledge-indicator">
+        <i class="pi pi-check-circle"></i>
+        Services configured
+      </span>
+    </div>
+
+    <div class="knowledge-metrics">
+      <div class="knowledge-metric">
+        <span>Document upload</span>
+        <strong class="metric-connected">Connected</strong>
+      </div>
+
+      <div class="knowledge-metric">
+        <span>Document extraction</span>
+        <strong class="metric-connected">Configured</strong>
+      </div>
+
+      <div class="knowledge-metric">
+        <span>PostgreSQL + pgvector</span>
+        <strong class="metric-connected">Configured</strong>
+      </div>
+
+      <div class="knowledge-metric indexed-metric">
+        <span>Indexed documents</span>
+        <strong>{{ indexedDocumentCount }}</strong>
       </div>
     </div>
 
-    <label class="drop-zone">
+    <div class="knowledge-note">
+      <i class="pi pi-info-circle"></i>
+      Only indexed and active document versions are intended for RAG retrieval.
+    </div>
+  </aside>
+  <div class="document-main-card">
+    <div class="document-card-title">
+      <div class="command-icon">
+        <i class="pi pi-cloud-upload"></i>
+      </div>
+      <div>
+        <h2>Upload a technical document</h2>
+        <p>Supported formats: PDF and Word (.docx), maximum 20 MB</p>
+      </div>
+    </div>
+
+    <label
+      class="drop-zone"
+      [class.dragging]="isDragging"
+      (dragover)="onDragOver($event)"
+      (dragleave)="onDragLeave($event)"
+      (drop)="onDrop($event)"
+    >
       <input
         type="file"
         accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         (change)="onFileSelected($event)"
       />
-      <span class="upload-icon"><i class="pi pi-upload" aria-hidden="true"></i></span>
+
+      <span class="upload-icon">
+        <i class="pi pi-upload"></i>
+      </span>
+
       <strong>{{ uploadedFileName || 'Drop your document here' }}</strong>
-      <span>{{ uploadedFileName ? 'File selected' : 'or browse files from your computer' }}</span>
-      <small>PDF or DOCX · File ingestion is not connected yet</small>
+
+      <span>
+        {{
+          uploadedFileName
+            ? 'File selected successfully'
+            : 'or browse files from your computer'
+        }}
+      </span>
+
+      <small>PDF or DOCX · Maximum 20 MB</small>
     </label>
 
-    <div
-      *ngIf="uploadMessage"
-      class="upload-message"
-      [class.upload-warning]="!uploadedFileName"
-      role="status"
-    >
-      <i
-        class="pi"
-        aria-hidden="true"
-        [ngClass]="uploadedFileName ? 'pi-check-circle' : 'pi-info-circle'"
-      ></i>
-      {{ uploadMessage }}
-      <button type="button" *ngIf="uploadedFileName" (click)="clearUpload()">Remove</button>
+    <div *ngIf="selectedFile" class="upload-form">
+      <div class="form-field">
+        <label for="documentType">Document type</label>
+        <select id="documentType" [(ngModel)]="documentType">
+          <option *ngFor="let type of documentTypes" [value]="type.value">
+            {{ type.label }}
+          </option>
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label for="description">Description (optional)</label>
+        <textarea
+          id="description"
+          rows="3"
+          maxlength="500"
+          placeholder="Describe this document..."
+          [value]="description"
+          (input)="description = $any($event.target).value"
+        ></textarea>
+      </div>
+
+      <div class="upload-actions">
+        <button
+          type="button"
+          class="primary-button"
+          [disabled]="uploading"
+          (click)="uploadDocument()"
+        >
+          <i
+            class="pi"
+            [ngClass]="uploading ? 'pi-spin pi-spinner' : 'pi-cloud-upload'"
+          ></i>
+          {{ uploading ? 'Uploading...' : 'Upload document' }}
+        </button>
+
+        <button
+          type="button"
+          class="secondary-button"
+          [disabled]="uploading"
+          (click)="clearUpload()"
+        >
+          Cancel
+        </button>
+      </div>
     </div>
 
-    <div class="pipeline-list">
-      <div>
-        <span class="pipeline-number">1</span>
+    <div *ngIf="uploadMessage" class="upload-message" role="status">
+      <i class="pi pi-check-circle"></i>
+      {{ uploadMessage }}
+    </div>
+
+    <div *ngIf="errorMessage" class="error-message" role="alert">
+      <i class="pi pi-exclamation-circle"></i>
+      {{ errorMessage }}
+    </div>
+
+    <div class="documents-section">
+      <div class="documents-heading">
         <div>
-          <strong>Extract &amp; chunk</strong>
-          <p>Read document text and split it into searchable sections.</p>
+          <h2>Uploaded documents</h2>
+          <p>Documents associated with the current project.</p>
         </div>
-        <span class="coming-soon">NEXT</span>
+
+        <button
+          type="button"
+          class="refresh-button"
+          [disabled]="loadingDocuments"
+          (click)="loadDocuments()"
+          aria-label="Refresh documents"
+        >
+          <i
+            class="pi"
+            [ngClass]="loadingDocuments ? 'pi-spin pi-spinner' : 'pi-refresh'"
+          ></i>
+        </button>
       </div>
-      <div>
-        <span class="pipeline-number">2</span>
-        <div>
-          <strong>Index in ChromaDB</strong>
-          <p>Create embeddings and store chunks for semantic retrieval.</p>
+
+      <div *ngIf="loadingDocuments" class="empty-state">
+        Loading documents...
+      </div>
+
+      <div
+        *ngIf="!loadingDocuments && documents.length === 0"
+        class="empty-state"
+      >
+        <i class="pi pi-folder-open"></i>
+        <strong>No documents uploaded yet</strong>
+        <span>Upload your first technical document to get started.</span>
+      </div>
+
+      <ng-container *ngIf="!loadingDocuments && documents.length > 0">
+        <div class="document-table-toolbar">
+          <div class="document-search">
+            <i class="pi pi-search"></i>
+            <input
+              type="text"
+              placeholder="Search filename, type or status..."
+              [value]="searchTerm"
+              (input)="onSearchChange($any($event.target).value)"
+            />
+          </div>
+
+          <select
+            class="document-status-filter"
+            [value]="selectedStatus"
+            (change)="onStatusChange($any($event.target).value)"
+            aria-label="Filter documents by status"
+          >
+            <option *ngFor="let option of statusOptions" [value]="option.value">
+              {{ option.label }}
+            </option>
+          </select>
         </div>
-        <span class="coming-soon">PLANNED</span>
-      </div>
-      <div>
-        <span class="pipeline-number">3</span>
-        <div>
-          <strong>Ground AI responses</strong>
-          <p>Retrieve relevant requirements when generating stories and tasks.</p>
-        </div>
-        <span class="coming-soon">PLANNED</span>
-      </div>
+
+        <p-table
+          [value]="filteredDocuments"
+          dataKey="documentId"
+          [paginator]="true"
+          [rows]="pageSize"
+          [first]="first"
+          [rowsPerPageOptions]="[5, 10, 20, 50]"
+          [showCurrentPageReport]="true"
+          currentPageReportTemplate="Showing {first} to {last} of {totalRecords} documents"
+          [sortMode]="'multiple'"
+          responsiveLayout="scroll"
+          styleClass="p-datatable-sm document-data-table"
+        >
+          <ng-template pTemplate="header">
+            <tr>
+              <th pSortableColumn="fileName">
+                Document
+                <p-sortIcon field="fileName"></p-sortIcon>
+              </th>
+
+              <th pSortableColumn="documentType">
+                Type
+                <p-sortIcon field="documentType"></p-sortIcon>
+              </th>
+
+              <th pSortableColumn="version">
+                Version
+                <p-sortIcon field="version"></p-sortIcon>
+              </th>
+
+              <th pSortableColumn="status">
+                Status
+                <p-sortIcon field="status"></p-sortIcon>
+              </th>
+
+              <th pSortableColumn="uploadedAt">
+                Uploaded
+                <p-sortIcon field="uploadedAt"></p-sortIcon>
+              </th>
+
+              <th pSortableColumn="fileSize">
+                Size
+                <p-sortIcon field="fileSize"></p-sortIcon>
+              </th>
+
+              <th>Action</th>
+            </tr>
+          </ng-template>
+
+          <ng-template pTemplate="body" let-document>
+            <tr>
+              <td>
+                <div class="table-document-name">
+                  <i
+                    class="pi"
+                    [ngClass]="
+                      document.fileName.toLowerCase().endsWith('.pdf')
+                        ? 'pi-file-pdf'
+                        : 'pi-file-word'
+                    "
+                  ></i>
+                  <span [title]="document.fileName">
+                    {{ document.fileName }}
+                  </span>
+                </div>
+              </td>
+
+              <td>
+                <span class="table-document-type">
+                  {{ document.documentType }}
+                </span>
+              </td>
+
+              <td>
+                <span class="version-label"> v{{ document.version }} </span>
+                <span *ngIf="document.isCurrent" class="current-tag">
+                  Current
+                </span>
+              </td>
+
+              <td>
+                <span
+                  class="status-tag"
+                  [ngClass]="getStatusClass(document.status)"
+                >
+                  {{ document.status }}
+                </span>
+              </td>
+
+              <td>
+                {{ document.uploadedAt | date: 'mediumDate' }}
+              </td>
+
+              <td>
+                {{ formatFileSize(document.fileSize) }}
+              </td>
+
+              <td>
+                <div class="document-actions">
+                  <button
+                    *ngIf="!document.isCurrent && isIndexed(document.status)"
+                    type="button"
+                    class="activate-button"
+                    [disabled]="!!activatingDocumentId"
+                    (click)="activateVersion(document)"
+                  >
+                    {{
+                      activatingDocumentId === document.documentId
+                        ? 'Activating...'
+                        : 'Activate'
+                    }}
+                  </button>
+
+                  <button
+                    type="button"
+                    class="delete-button ml-3"
+                    disabled
+                    title="Delete functionality will be implemented later"
+                  >
+                    <i class="pi pi-trash"></i>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+
+          <ng-template pTemplate="emptymessage">
+            <tr>
+              <td colspan="7" class="table-empty-message">
+                No documents match your search or status filter.
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+      </ng-container>
     </div>
   </div>
-
-  <aside class="document-side-card">
-    <div class="side-card-icon"><i class="pi pi-database" aria-hidden="true"></i></div>
-    <h3>Knowledge base status</h3>
-    <p>Your RAG pipeline will make the AI's suggestions more traceable to the specification.</p>
-    <div class="connection-row">
-      <span>Document extraction</span><span class="status-tag status-planned">Not connected</span>
-    </div>
-    <div class="connection-row">
-      <span>Embedding model</span><span class="status-tag status-planned">Not connected</span>
-    </div>
-    <div class="connection-row">
-      <span>ChromaDB</span><span class="status-tag status-planned">Not connected</span>
-    </div>
-    <div class="side-card-note">
-      <i class="pi pi-info-circle" aria-hidden="true"></i>
-      Uploading here currently selects the file only. It is not sent to a server.
-    </div>
-  </aside>
 </section>

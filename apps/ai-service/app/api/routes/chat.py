@@ -7,6 +7,7 @@ router = APIRouter()
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1)
     conversation_id: str | None = None
+    provider: str = "azure_devops"
     project_id: str | None = None
 
 
@@ -39,6 +40,7 @@ async def chat(
         result = await service.chat(
             question=request.question,
             conversation_id=request.conversation_id,
+            provider=request.provider,
             project_id=request.project_id,
         )
 

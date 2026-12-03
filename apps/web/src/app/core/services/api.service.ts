@@ -81,6 +81,34 @@ export interface ApiWorkItemSummary {
   completed: number;
 }
 
+export interface ApiDocument {
+  documentId: string;
+  fileName: string;
+  projectId: string;
+  documentType: string;
+  description?: string;
+  fileSize: number;
+  version: number;
+  status: string;
+  isCurrent: boolean;
+  documentGroupId?: string;
+  supersedesDocumentId?: string;
+  uploadedAt: string;
+  indexedAt?: string;
+}
+export type ApiDocumentType =
+  | 'TTD'
+  | 'API_SPECIFICATION'
+  | 'TECHNICAL_DESIGN'
+  | 'REQUIREMENTS'
+  | 'GENERAL';
+
+export interface UploadDocumentRequest {
+  projectId: string;
+  documentType: ApiDocumentType;
+  description?: string;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -147,6 +175,38 @@ export class ApiService {
   getWorkItemSummary(): Observable<ApiWorkItemSummary> {
     return this.http.get<ApiWorkItemSummary>(
       `${this.baseUrl}/work-items/summary`,
+    );
+  }
+
+  getDocuments(projectId: string): Observable<ApiDocument[]> {
+    const params = new HttpParams().set('project_id', projectId);
+
+    return this.http.get<ApiDocument[]>(`${this.baseUrl}/documents`, {
+      params,
+    });
+  }
+
+  uploadDocument(
+    file: File,
+    request: UploadDocumentRequest,
+  ): Observable<ApiDocument> {
+    const formData = new FormData();
+
+    formData.append('file', file);
+    formData.append('projectId', request.projectId);
+    formData.append('documentType', request.documentType);
+
+    if (request.description?.trim()) {
+      formData.append('description', request.description.trim());
+    }
+
+    return this.http.post<ApiDocument>(`${this.baseUrl}/documents`, formData);
+  }
+
+  activateDocumentVersion(documentId: string) {
+    return this.http.post<ApiDocument>(
+      `${this.baseUrl}/documents/${documentId}/versions/activate`,
+      {},
     );
   }
 }

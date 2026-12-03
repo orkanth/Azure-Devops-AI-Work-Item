@@ -113,4 +113,9 @@ export class DocumentsController {
   ) {
     return this.documentsService.activateDocumentVersion(documentId);
   }
+
+  @Get()
+  findByProjectId(@Query('project_id') projectId: string) {
+    return this.documentsService.findByProjectId(projectId);
+  }
 }
