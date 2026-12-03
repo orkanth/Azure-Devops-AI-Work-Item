@@ -58,7 +58,7 @@ export class DocumentsPageComponent implements OnInit {
     { label: 'Uploaded', value: 'uploaded' },
     { label: 'Failed', value: 'failed' },
   ];
-
+  selectedPreviousDocumentId = '';
   ngOnInit(): void {
     this.loadDocuments();
   }
@@ -75,6 +75,16 @@ export class DocumentsPageComponent implements OnInit {
       next: (documents) => {
         this.documents = documents ?? [];
         this.loadingDocuments = false;
+
+        console.table(
+          this.documents.map(document => ({
+            documentId: document.documentId,
+            fileName: document.fileName,
+            version: document.version,
+            documentGroupId: document.documentGroupId,
+            isCurrent: document.isCurrent
+          }))
+        );
       },
       error: (error) => {
         this.loadingDocuments = false;
@@ -160,6 +170,7 @@ export class DocumentsPageComponent implements OnInit {
       projectId: this.projectId,
       documentType: this.documentType,
       description: this.description.trim() || undefined,
+      previousDocumentId: this.selectedPreviousDocumentId || undefined,
     };
 
     this.uploading = true;
@@ -169,11 +180,13 @@ export class DocumentsPageComponent implements OnInit {
     this.apiService.uploadDocument(this.selectedFile, request).subscribe({
       next: (document) => {
         this.uploading = false;
-        this.uploadMessage = `${document.fileName} uploaded successfully. Ingestion has been requested.`;
-
+        this.uploadMessage = document.message
+          ? document.message
+          : `${document.fileName} uploaded successfully.`;
         this.selectedFile = null;
         this.description = '';
         this.documentType = 'GENERAL';
+        this.selectedPreviousDocumentId = '';
 
         this.loadDocuments();
       },
@@ -217,6 +230,7 @@ export class DocumentsPageComponent implements OnInit {
     this.errorMessage = '';
     this.description = '';
     this.documentType = 'GENERAL';
+    this.selectedPreviousDocumentId = '';
   }
 
   isIndexed(status: string): boolean {
@@ -287,5 +301,11 @@ export class DocumentsPageComponent implements OnInit {
   onPageSizeChange(value: string): void {
     this.pageSize = Number(value);
     this.first = 0;
+  }
+
+  get availableVersionSources(): ApiDocument[] {
+    return this.documents.filter(
+      (document) => document.isCurrent && this.isIndexed(document.status),
+    );
   }
 }

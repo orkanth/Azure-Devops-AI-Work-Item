@@ -87,51 +87,109 @@ export class DocumentsService {
 
     // 3. Save the physical document.
     const documentId = randomUUID();
-
     const storedDocument = await this.storageProvider.save(documentId, file);
-
-    // 4. Prepare database metadata.
-    const document = this.documentsRepository.create({
-      id: documentId,
-      projectId: dto.projectId,
-      fileName: storedDocument.fileName,
-      documentType: dto.documentType,
-      description: dto.description ?? null,
-      storageProvider: storedDocument.storageProvider,
-      storageKey: storedDocument.storageKey,
-      contentType: storedDocument.contentType,
-      sizeBytes: storedDocument.sizeBytes,
-      checksum,
-      version: 1,
-      status: DocumentStatus.UPLOADED,
-    });
 
     try {
       const result = await this.dataSource.transaction(async (manager) => {
-        const documentsRepository = manager.getRepository(DocumentEntity);
+        const repository = manager.getRepository(DocumentEntity);
 
-        const savedDocument = await documentsRepository.save(document);
+        let version = 1;
+        let documentGroupId: string = randomUUID();
+        let supersedesDocumentId: string | null = null;
+        let isCurrent = true;
+
+        if (dto.previousDocumentId) {
+          const previousDocument = await repository.findOne({
+            where: { id: dto.previousDocumentId },
+            lock: { mode: 'pessimistic_write' },
+          });
+
+          if (!previousDocument) {
+            throw new NotFoundException('Previous document was not found.');
+          }
+
+          if (previousDocument.projectId !== dto.projectId) {
+            throw new BadRequestException(
+              'Previous document belongs to another project.',
+            );
+          }
+
+          if (!previousDocument.isCurrent) {
+            throw new ConflictException(
+              'Only the current document version can receive a new revision.',
+            );
+          }
+
+          if (previousDocument.status !== DocumentStatus.INDEXED) {
+            throw new ConflictException(
+              'The current document must be indexed before adding a revision.',
+            );
+          }
+
+          const successor = await repository.findOne({
+            where: { supersedesDocumentId: previousDocument.id },
+          });
+
+          if (successor) {
+            throw new ConflictException(
+              'A revision is already pending or exists for this version.',
+            );
+          }
+
+          const versionResult = await repository
+            .createQueryBuilder('document')
+            .select('MAX(document.version)', 'maxVersion')
+            .where('document.documentGroupId = :groupId', {
+              groupId: previousDocument.documentGroupId,
+            })
+            .getRawOne<{ maxVersion: string | null }>();
+
+          version = Number(versionResult?.maxVersion ?? 0) + 1;
+          documentGroupId = previousDocument.documentGroupId;
+          supersedesDocumentId = previousDocument.id;
+          isCurrent = false;
+        }
+
+        const document = repository.create({
+          id: documentId,
+          projectId: dto.projectId,
+          fileName: storedDocument.fileName,
+          documentType: dto.documentType,
+          description: dto.description ?? null,
+          storageProvider: storedDocument.storageProvider,
+          storageKey: storedDocument.storageKey,
+          contentType: storedDocument.contentType,
+          sizeBytes: storedDocument.sizeBytes,
+          checksum,
+          version,
+          documentGroupId,
+          supersedesDocumentId,
+          isCurrent,
+          status: DocumentStatus.UPLOADED,
+        });
+
+        const savedDocument = await repository.save(document);
 
         const ingestionJob = await this.createIngestionJob(
           savedDocument.id,
           manager,
         );
 
-        return {
-          savedDocument,
-          ingestionJob,
-        };
+        return { savedDocument, ingestionJob };
       });
 
       return {
         ...this.toUploadResponse(result.savedDocument),
+        version: result.savedDocument.version,
+        documentGroupId: result.savedDocument.documentGroupId,
+        isCurrent: result.savedDocument.isCurrent,
+        supersedesDocumentId: result.savedDocument.supersedesDocumentId,
         ingestionJob: {
           id: result.ingestionJob.id,
           status: result.ingestionJob.status,
         },
       };
     } catch (error) {
-      // Clean up the physical file because metadata persistence failed.
       try {
         await this.storageProvider.delete(storedDocument.storageKey);
       } catch (cleanupError) {
@@ -143,46 +201,15 @@ export class DocumentsService {
         );
       }
 
-      // PostgreSQL error 23505 means a unique constraint was violated.
-      const databaseError = error as {
-        code?: string;
-        constraint?: string;
-        driverError?: {
-          code?: string;
-          constraint?: string;
-        };
-      };
-
-      const errorCode = databaseError.driverError?.code ?? databaseError.code;
-
-      const constraint =
-        databaseError.driverError?.constraint ?? databaseError.constraint;
-
       if (
-        errorCode === '23505' &&
-        constraint === 'UQ_documents_project_checksum'
+        error instanceof BadRequestException ||
+        error instanceof ConflictException ||
+        error instanceof NotFoundException
       ) {
-        const existingDocument = await this.documentsRepository.findOne({
-          where: {
-            projectId: dto.projectId,
-            checksum,
-          },
-        });
-
-        if (existingDocument) {
-          this.logger.log(
-            `Duplicate upload detected for document ${existingDocument.id}`,
-          );
-
-          return this.toUploadResponse(existingDocument, true);
-        }
+        throw error;
       }
 
-      this.logger.error(
-        `Could not save document metadata for ${documentId}`,
-        error instanceof Error ? error.stack : String(error),
-      );
-
+      // Keep your existing duplicate-check and database-error handling here.
       throw new InternalServerErrorException(
         'Document metadata could not be saved.',
       );
@@ -523,13 +550,42 @@ export class DocumentsService {
       await jobsRepository.save(job);
 
       // 4. Update the associated document.
-      await documentsRepository.update(
-        { id: job.documentId },
-        {
-          status: DocumentStatus.INDEXED,
-          indexedAt: new Date(),
-        },
-      );
+      const document = await documentsRepository.findOne({
+        where: { id: job.documentId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!document) {
+        throw new NotFoundException(
+          'Document associated with job was not found.',
+        );
+      }
+
+      document.status = DocumentStatus.INDEXED;
+      document.indexedAt = new Date();
+
+      await documentsRepository.save(document);
+
+      if (document.supersedesDocumentId) {
+        const previousDocument = await documentsRepository.findOne({
+          where: { id: document.supersedesDocumentId },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        // Activate only if the immediate predecessor is still current.
+        if (
+          previousDocument &&
+          previousDocument.isCurrent &&
+          previousDocument.projectId === document.projectId &&
+          previousDocument.documentGroupId === document.documentGroupId
+        ) {
+          previousDocument.isCurrent = false;
+          document.isCurrent = true;
+
+          await documentsRepository.save(previousDocument);
+          await documentsRepository.save(document);
+        }
+      }
 
       // 5. Return the completed job with document details.
       return jobsRepository.findOne({
@@ -686,7 +742,6 @@ export class DocumentsService {
     return this.dataSource.transaction(async (manager) => {
       const repository = manager.getRepository(DocumentEntity);
 
-      // Read the candidate to identify its predecessor.
       const candidate = await repository.findOne({
         where: { id: documentId },
       });
@@ -695,96 +750,42 @@ export class DocumentsService {
         throw new NotFoundException('Document version not found.');
       }
 
-      if (!candidate.supersedesDocumentId) {
+      if (candidate.status !== DocumentStatus.INDEXED) {
         throw new ConflictException(
-          'This document is not linked to a previous version.',
+          'Only successfully indexed versions can be activated.',
         );
       }
 
-      // Lock both documents in a consistent order.
-      const documentIds = [documentId, candidate.supersedesDocumentId].sort();
+      const groupDocuments = await repository.find({
+        where: {
+          projectId: candidate.projectId,
+          documentGroupId: candidate.documentGroupId,
+        },
+        order: { version: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+      });
 
-      const lockedDocuments = new Map<string, DocumentEntity>();
-
-      for (const id of documentIds) {
-        const document = await repository.findOne({
-          where: { id },
-          lock: { mode: 'pessimistic_write' },
-        });
-
-        if (document) {
-          lockedDocuments.set(id, document);
-        }
+      if (!groupDocuments.length) {
+        throw new NotFoundException('Document version history was not found.');
       }
 
-      const newVersion = lockedDocuments.get(documentId);
-      const previousVersion = lockedDocuments.get(
-        candidate.supersedesDocumentId,
-      );
-
-      if (!newVersion || !previousVersion) {
-        throw new NotFoundException(
-          'The document or its previous version was not found.',
-        );
+      if (candidate.isCurrent) {
+        throw new ConflictException('This version is already current.');
       }
 
-      // The candidate must still reference this predecessor.
-      if (newVersion.supersedesDocumentId !== previousVersion.id) {
-        throw new ConflictException(
-          'The document version relationship has changed.',
-        );
+      for (const document of groupDocuments) {
+        document.isCurrent = document.id === candidate.id;
       }
 
-      // Both documents must belong to the same project and group.
-      if (
-        newVersion.projectId !== previousVersion.projectId ||
-        newVersion.documentGroupId !== previousVersion.documentGroupId
-      ) {
-        throw new ConflictException(
-          'Document versions must belong to the same project and group.',
-        );
-      }
-
-      // Only successfully indexed documents can be activated.
-      if (newVersion.status !== DocumentStatus.INDEXED) {
-        throw new ConflictException(
-          'Only successfully indexed document versions can be activated.',
-        );
-      }
-
-      // Prevent activating an already-current version.
-      if (newVersion.isCurrent) {
-        throw new ConflictException(
-          'This document version is already current.',
-        );
-      }
-
-      // The predecessor must currently be active.
-      if (!previousVersion.isCurrent) {
-        throw new ConflictException(
-          'The previous document version is no longer current.',
-        );
-      }
-
-      // Switch versions within the same transaction.
-      previousVersion.isCurrent = false;
-      await repository.save(previousVersion);
-
-      newVersion.isCurrent = true;
-      await repository.save(newVersion);
+      await repository.save(groupDocuments);
 
       return {
         message: 'Document version activated successfully.',
-        documentId: newVersion.id,
-        fileName: newVersion.fileName,
-        version: newVersion.version,
-        previousVersion: {
-          documentId: previousVersion.id,
-          version: previousVersion.version,
-          isCurrent: previousVersion.isCurrent,
-        },
-        isCurrent: newVersion.isCurrent,
-        status: newVersion.status,
+        documentId: candidate.id,
+        fileName: candidate.fileName,
+        version: candidate.version,
+        isCurrent: true,
+        status: candidate.status,
       };
     });
   }

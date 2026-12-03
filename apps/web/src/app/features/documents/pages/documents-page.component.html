@@ -121,7 +121,31 @@
           (input)="description = $any($event.target).value"
         ></textarea>
       </div>
+      <div class="form-field">
+        <label for="previousDocument">
+          Upload as new version of (optional)
+        </label>
 
+        <select
+          id="previousDocument"
+          [(ngModel)]="selectedPreviousDocumentId"
+          [disabled]="uploading"
+        >
+          <option value="">Create as a new document</option>
+
+          <option
+            *ngFor="let document of availableVersionSources"
+            [value]="document.documentId"
+          >
+            {{ document.fileName }} — Version {{ document.version }}
+          </option>
+        </select>
+
+        <small>
+          Select an existing current, indexed document to create a new version.
+          Leave empty to upload an independent document.
+        </small>
+      </div>
       <div class="upload-actions">
         <button
           type="button"

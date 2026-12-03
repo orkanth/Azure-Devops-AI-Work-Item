@@ -82,6 +82,7 @@ export interface ApiWorkItemSummary {
 }
 
 export interface ApiDocument {
+  message: any;
   documentId: string;
   fileName: string;
   projectId: string;
@@ -108,7 +109,12 @@ export interface UploadDocumentRequest {
   documentType: ApiDocumentType;
   description?: string;
 }
-
+export interface UploadDocumentRequest {
+  projectId: string;
+  documentType: ApiDocumentType;
+  description?: string;
+  previousDocumentId?: string;
+}
 @Injectable({
   providedIn: 'root',
 })
@@ -195,11 +201,13 @@ export class ApiService {
     formData.append('file', file);
     formData.append('projectId', request.projectId);
     formData.append('documentType', request.documentType);
-
+    
     if (request.description?.trim()) {
       formData.append('description', request.description.trim());
     }
-
+    if (request.previousDocumentId) {
+      formData.append('previousDocumentId', request.previousDocumentId);
+    }
     return this.http.post<ApiDocument>(`${this.baseUrl}/documents`, formData);
   }
 

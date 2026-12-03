@@ -1,15 +1,8 @@
-
-import {
-  BadRequestException,
-  ConflictException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 
 import { DocumentsService } from './documents.service';
-import {
-  DocumentEntity,
-  DocumentStatus,
-} from './entities/document.entity';
+import { DocumentEntity, DocumentStatus } from './entities/document.entity';
 import { DocumentIngestionJobEntity } from './entities/document-ingestion-job.entity';
 import { DocumentStorageProvider } from './storage/document-storage.provider';
 import { ConfigService } from '@nestjs/config';
@@ -50,6 +43,15 @@ describe('DocumentsService - document versioning', () => {
     count: jest.fn(),
     createQueryBuilder: jest.fn(),
     save: jest.fn(),
+    find: jest.fn(async ({ where }) =>
+      Array.from(documents.values())
+        .filter(
+          (doc) =>
+            doc.projectId === where.projectId &&
+            doc.documentGroupId === where.documentGroupId,
+        )
+        .sort((a, b) => a.version - b.version),
+    ),
   };
 
   const ingestionJobsRepository = {};
@@ -144,9 +146,7 @@ describe('DocumentsService - document versioning', () => {
       expect(existingDocument.isCurrent).toBe(false);
       expect(existingDocument.supersedesDocumentId).toBe('document-v1');
 
-      expect(documentsRepository.save).toHaveBeenCalledWith(
-        existingDocument,
-      );
+      expect(documentsRepository.save).toHaveBeenCalledWith(existingDocument);
     });
 
     it('should reject linking documents from different projects', async () => {
@@ -247,9 +247,7 @@ describe('DocumentsService - document versioning', () => {
     it('should successfully activate an indexed new version', async () => {
       const { previousVersion, newVersion } = addVersionPair();
 
-      const result = await service.activateDocumentVersion(
-        newVersion.id,
-      );
+      const result = await service.activateDocumentVersion(newVersion.id);
 
       expect(result.documentId).toBe('document-v2');
       expect(result.version).toBe(2);
@@ -258,7 +256,7 @@ describe('DocumentsService - document versioning', () => {
       expect(previousVersion.isCurrent).toBe(false);
       expect(newVersion.isCurrent).toBe(true);
 
-      expect(documentsRepository.save).toHaveBeenCalledTimes(2);
+      expect(documentsRepository.save).toHaveBeenCalledTimes(1);
     });
 
     it('should reject activation when the new version is not indexed', async () => {
@@ -276,34 +274,71 @@ describe('DocumentsService - document versioning', () => {
       expect(documentsRepository.save).not.toHaveBeenCalled();
     });
 
-    it('should reject activation when the previous version is no longer current', async () => {
-      const { previousVersion, newVersion } = addVersionPair();
+    it('should activate an indexed version when the previous version is no longer current', async () => {
+      const previousVersion = createDocument({
+        id: 'document-v1',
+        version: 1,
+        documentGroupId: 'group-1',
+        isCurrent: false,
+        status: DocumentStatus.INDEXED,
+      });
 
-      previousVersion.isCurrent = false;
+      const newVersion = createDocument({
+        id: 'document-v2',
+        version: 2,
+        documentGroupId: 'group-1',
+        isCurrent: false,
+        status: DocumentStatus.INDEXED,
+        supersedesDocumentId: 'document-v1',
+      });
 
-      await expect(
-        service.activateDocumentVersion(newVersion.id),
-      ).rejects.toThrow(ConflictException);
+      documents.set(previousVersion.id, previousVersion);
+      documents.set(newVersion.id, newVersion);
 
-      expect(newVersion.isCurrent).toBe(false);
-      expect(documentsRepository.save).not.toHaveBeenCalled();
+      const result = await service.activateDocumentVersion(newVersion.id);
+
+      expect(result.isCurrent).toBe(true);
+      expect(previousVersion.isCurrent).toBe(false);
+      expect(newVersion.isCurrent).toBe(true);
     });
 
-    it('should reject activation when the documents belong to different groups', async () => {
-      const { previousVersion, newVersion } = addVersionPair();
+    it('should not affect documents belonging to another group', async () => {
+      const previousVersion = createDocument({
+        id: 'document-v1',
+        version: 1,
+        documentGroupId: 'group-1',
+        isCurrent: true,
+        status: DocumentStatus.INDEXED,
+      });
 
-      newVersion.documentGroupId = 'different-group';
+      const newVersion = createDocument({
+        id: 'document-v2',
+        version: 2,
+        documentGroupId: 'group-1',
+        isCurrent: false,
+        status: DocumentStatus.INDEXED,
+        supersedesDocumentId: 'document-v1',
+      });
 
-      await expect(
-        service.activateDocumentVersion(newVersion.id),
-      ).rejects.toThrow(ConflictException);
+      const otherGroupDocument = createDocument({
+        id: 'document-other',
+        version: 1,
+        documentGroupId: 'different-group',
+        isCurrent: true,
+        status: DocumentStatus.INDEXED,
+      });
 
-      expect(previousVersion.isCurrent).toBe(true);
-      expect(newVersion.isCurrent).toBe(false);
+      documents.set(previousVersion.id, previousVersion);
+      documents.set(newVersion.id, newVersion);
+      documents.set(otherGroupDocument.id, otherGroupDocument);
 
-      expect(documentsRepository.save).not.toHaveBeenCalled();
+      const result = await service.activateDocumentVersion(newVersion.id);
+
+      expect(result.isCurrent).toBe(true);
+      expect(newVersion.isCurrent).toBe(true);
+      expect(previousVersion.isCurrent).toBe(false);
+      expect(otherGroupDocument.isCurrent).toBe(true);
     });
-
     it('should leave the previous version current when activation fails', async () => {
       const { previousVersion, newVersion } = addVersionPair();
 

@@ -10,6 +10,8 @@ export interface UploadDocumentRequest {
   projectId: string;
   documentType: ApiDocumentType;
   description?: string;
+  previousDocumentId?: string;
+
 }
 
 export interface ApiDocument {
