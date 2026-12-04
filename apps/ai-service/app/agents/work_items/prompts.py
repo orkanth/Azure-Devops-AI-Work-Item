@@ -178,6 +178,7 @@ WORK-ITEM EXTRACTION RULES:
 8. Do not invent filters that the user did not specify.
 9. Return only the requested structured information.
 
+
 WORK ITEM UPDATE RULES:
 
 1. If the user asks to move, change, update, set or mark
@@ -185,23 +186,46 @@ WORK ITEM UPDATE RULES:
 
 2. Extract the numeric work item ID into work_item_id.
 
-3. Extract the requested new state into state.
+3. Extract the requested state into state, when the user
+   requests a state change.
 
-4. Examples:
+4. Extract the requested priority into priority, when the user
+   requests a priority change.
+
+5. Priority mapping:
+   - Critical = 1
+   - High = 2
+   - Medium = 3
+   - Low = 4
+
+6. State and priority are independent update fields.
+   Do not require a state when the user requests only a priority update.
+   Do not require a priority when the user requests only a state update.
+
+7. Examples:
 
    "Move #161 to Done"
    - intent: update
    - work_item_id: 161
    - state: Done
+   - priority: null
 
-   "Move #160 to Resolved"
+   "Update the priority of task 185 to High"
    - intent: update
-   - work_item_id: 160
-   - state: Resolved
+   - work_item_id: 185
+   - state: null
+   - priority: 2
 
-5. Never treat a state-changing request as a list or search request.
+   "Change task 185 to Critical priority"
+   - intent: update
+   - work_item_id: 185
+   - state: null
+   - priority: 1
 
-6. Never invent a work item ID or requested state.
+8. Never treat a state-changing or priority-changing request
+   as a list or search request.
+
+9. Never invent a work item ID, state or priority.
 
 ASSIGNEE EMAIL EXTRACTION RULES:
 

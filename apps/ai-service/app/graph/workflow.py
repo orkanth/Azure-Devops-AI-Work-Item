@@ -1,5 +1,6 @@
 from typing import Any
 
+from langgraph import graph
 from langgraph.graph import END, StateGraph
 
 from app.graph.state import DevFlowState
@@ -34,6 +35,13 @@ def build_workflow(
         documents_agent=documents_agent,
     )
 
+    logger.info("Registered graph nodes: %s", list(nodes.keys()))
+
+    if "initialize_request" not in nodes:
+        raise ValueError(
+            "initialize_request node is missing from create_graph_nodes()."
+        )
+
     graph = StateGraph(DevFlowState)
 
     # Register all graph nodes.
@@ -41,7 +49,8 @@ def build_workflow(
         graph.add_node(node_name, node_function)
 
     # Every request starts with the Supervisor.
-    graph.set_entry_point("supervisor")
+    graph.set_entry_point("initialize_request")
+    graph.add_edge("initialize_request", "supervisor")
 
     # Route the Supervisor's decision.
     graph.add_conditional_edges(

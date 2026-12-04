@@ -120,6 +120,31 @@ def _parse_confirmation_command(
     return None
 
 
+async def initialize_request_node(
+    state: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "intent": "",
+        "next_agent": "",
+        "work_item_intent": None,
+        "filters": {},
+        "assignee_name": None,
+        "assignee_email": None,
+        "tool_results": [],
+        "agent_response": "",
+        "document_reference": None,
+        "retrieved_context": "",
+        "sources": [],
+        "status": "processing",
+        "error": None,
+        "clarification_options": [],
+        "proposal": {},
+        "publish_id": "",
+        "publishing_result": {},
+        "confirmation_action": None,
+    }
+
+
 def create_graph_nodes(
     supervisor_agent: Any,
     work_items_agent: Any,
@@ -540,6 +565,7 @@ def create_graph_nodes(
             )
 
     return {
+        "initialize_request": initialize_request_node,
         "supervisor": supervisor_node,
         "response": response_node,
         "work_items": work_items_node,
@@ -547,4 +573,34 @@ def create_graph_nodes(
         "rag": rag_node,
         "generation": generation_node,
         "documents": documents_node,
+    }
+
+
+def initialize_request_state(
+    state: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Clear outputs from the previous request while preserving
+    conversation history and pending confirmation operations.
+    """
+
+    return {
+        "intent": "",
+        "next_agent": "",
+        "work_item_intent": None,
+        "filters": {},
+        "assignee_name": None,
+        "assignee_email": None,
+        "tool_results": [],
+        "agent_response": "",
+        "document_reference": None,
+        "retrieved_context": "",
+        "sources": [],
+        "status": "processing",
+        "error": None,
+        "clarification_options": [],
+        "proposal": {},
+        "publish_id": "",
+        "publishing_result": {},
+        "confirmation_action": None,
     }

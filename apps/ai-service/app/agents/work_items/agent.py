@@ -549,10 +549,47 @@ class WorkItemsAgent:
                     "message": "Which work item should I update?",
                 }
 
-            if not request.state or not request.state.strip():
+            updates: dict[str, str] = {}
+
+            # Include state only when the user requested a state change.
+            if request.state is not None:
+                if not request.state.strip():
+                    return {
+                        "status": "needs_clarification",
+                        "message": "What state should I set for this work item?",
+                    }
+
+                updates["state"] = request.state.strip()
+
+            # Convert the structured priority integer into the label
+            # expected by the NestJS UpdateWorkItemDto.
+            priority_map = {
+                1: "Critical",
+                2: "High",
+                3: "Medium",
+                4: "Low",
+            }
+
+            if request.priority is not None:
+                if request.priority not in priority_map:
+                    return {
+                        "status": "needs_clarification",
+                        "message": (
+                            "Please specify a valid priority: "
+                            "Critical, High, Medium or Low."
+                        ),
+                    }
+
+                updates["priority"] = priority_map[request.priority]
+
+            # At least one supported update field is required.
+            if not updates:
                 return {
                     "status": "needs_clarification",
-                    "message": "What state should I set for this work item?",
+                    "message": (
+                        "Which field would you like to update, "
+                        "and what value should I use?"
+                    ),
                 }
 
             if self.update_work_item_tool is None:
@@ -564,9 +601,7 @@ class WorkItemsAgent:
                 self.update_work_item_tool,
                 {
                     "work_item_id": request.work_item_id,
-                    "updates": {
-                        "state": request.state.strip(),
-                    },
+                    "updates": updates,
                 },
             )
 
@@ -590,24 +625,29 @@ class WorkItemsAgent:
                         "intent": "update",
                         "work_item_id": request.work_item_id,
                         "message": (
-                            f"{error_message} " "Which state would you like to use?"
+                            f"{error_message} Which state would you like to use?"
                         ),
                     }
 
                 return self._error_response(error_message)
+
+            updated_fields = ", ".join(
+                f"{field}: {value}" for field, value in updates.items()
+            )
+
             return {
                 "status": "success",
                 "intent": "update",
                 "work_item_id": request.work_item_id,
-                "state": request.state.strip(),
+                "state": updates.get("state"),
+                "priority": request.priority,
                 "total": 1,
                 "work_items": [updated_item],
                 "message": (
                     f"Successfully updated work item "
-                    f"#{request.work_item_id} to {request.state}."
+                    f"#{request.work_item_id}. Updated fields: {updated_fields}."
                 ),
             }
-
         # Step 2: Build filters from structured LLM output.
         filters = {
             "type": request.work_item_type,
