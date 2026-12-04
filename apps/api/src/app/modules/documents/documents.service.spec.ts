@@ -95,10 +95,71 @@ describe('DocumentsService - document versioning', () => {
       },
     );
 
-    documentsRepository.createQueryBuilder.mockReturnValue({
-      select: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      getRawOne: jest.fn().mockResolvedValue({ maxVersion: '1' }),
+    documentsRepository.createQueryBuilder.mockImplementation(() => {
+      let updateValues: Partial<DocumentEntity> = {};
+      const conditions: Array<{ field: string; value: unknown }> = [];
+
+      const queryBuilder: any = {
+        select: jest.fn().mockReturnThis(),
+
+        update: jest.fn().mockReturnThis(),
+
+        set: jest.fn((values: Partial<DocumentEntity>) => {
+          updateValues = values;
+          return queryBuilder;
+        }),
+
+        where: jest.fn(
+          (condition: string, parameters?: Record<string, unknown>) => {
+            const match = condition.match(/(\w+)\s*=\s*:(\w+)/);
+
+            if (match?.[1] && match?.[2] && parameters) {
+              conditions.push({
+                field: match[1],
+                value: parameters[match[2]],
+              });
+            }
+
+            return queryBuilder;
+          },
+        ),
+
+        andWhere: jest.fn(
+          (condition: string, parameters?: Record<string, unknown>) => {
+            const match = condition.match(/(\w+)\s*=\s*:(\w+)/);
+
+            if (match?.[1] && match?.[2] && parameters) {
+              conditions.push({
+                field: match[1],
+                value: parameters[match[2]],
+              });
+            }
+
+            return queryBuilder;
+          },
+        ),
+
+        getRawOne: jest.fn().mockResolvedValue({ maxVersion: '1' }),
+
+        execute: jest.fn(async () => {
+          let affected = 0;
+
+          for (const document of documents.values()) {
+            const matches = conditions.every(
+              ({ field, value }) => (document as any)[field] === value,
+            );
+
+            if (matches) {
+              Object.assign(document, updateValues);
+              affected++;
+            }
+          }
+
+          return { affected };
+        }),
+      };
+
+      return queryBuilder;
     });
 
     service = new DocumentsService(
@@ -256,7 +317,7 @@ describe('DocumentsService - document versioning', () => {
       expect(previousVersion.isCurrent).toBe(false);
       expect(newVersion.isCurrent).toBe(true);
 
-      expect(documentsRepository.save).toHaveBeenCalledTimes(1);
+      expect(documentsRepository.createQueryBuilder).toHaveBeenCalledTimes(2);
     });
 
     it('should reject activation when the new version is not indexed', async () => {

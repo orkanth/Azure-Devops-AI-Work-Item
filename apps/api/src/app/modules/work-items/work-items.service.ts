@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   AzureDevOpsService,
@@ -535,13 +536,36 @@ export class WorkItemsService {
       item: GeneratedWorkItemDto,
       parentId: number | undefined,
       itemTag: string,
+      parentIdentity: string,
     ): Promise<number | null> => {
       try {
-        // Check whether this item was already created.
-        const existingIds = await this.azureDevOpsService.findWorkItemIdsByTag(
-          itemTag,
+        // Check using a stable identity that survives new publishing requests.
+        const identityTag = this.getGeneratedIdentityTag(item, parentIdentity);
+
+        let existingIds = await this.azureDevOpsService.findWorkItemIdsByTag(
+          identityTag,
           item.type,
         );
+
+        // Compatibility fallback for work items created before identity tags existed.
+        if (existingIds.length === 0) {
+          const titleMatches =
+            await this.azureDevOpsService.findWorkItemsByTitle(item.title);
+
+          const matchingItems = titleMatches.filter((candidate) => {
+            const candidateType = String(
+              candidate.fields['System.WorkItemType'] ?? '',
+            );
+
+            return candidateType === item.type;
+          });
+
+          // Reuse the oldest exact match as the canonical legacy item.
+          existingIds = matchingItems
+            .map((candidate) => candidate.id)
+            .filter((id) => Number.isInteger(id) && id > 0)
+            .sort((a, b) => a - b);
+        }
 
         const existingId = existingIds[0];
 
@@ -557,7 +581,6 @@ export class WorkItemsService {
 
           this.validateWorkItemProject(existingItem);
 
-          // Validate that the existing item matches the proposal.
           const existingType = String(
             existingItem.fields['System.WorkItemType'] ?? '',
           );
@@ -572,7 +595,6 @@ export class WorkItemsService {
             );
           }
 
-          // Validate its parent relationship.
           const actualParentId = this.getParentIdFromWorkItem(existingItem);
 
           if (actualParentId !== parentId) {
@@ -587,10 +609,15 @@ export class WorkItemsService {
             title: item.title,
           });
 
-          // IMPORTANT: Process children even when the parent already exists.
+          // Continue processing children under the existing parent.
           await Promise.all(
             (item.children ?? []).map((child, index) =>
-              createRecursively(child, existingId, `${itemTag}-Child-${index}`),
+              createRecursively(
+                child,
+                existingId,
+                `${itemTag}-Child-${index}`,
+                identityTag,
+              ),
             ),
           );
 
@@ -598,13 +625,14 @@ export class WorkItemsService {
         }
 
         // Create the current work item.
+
         const createdItem = await this.azureDevOpsService.createWorkItem({
           type: item.type,
           title: item.title,
           description: item.description,
           acceptanceCriteria: item.acceptance_criteria?.join('\n'),
           ...(parentId !== undefined ? { parentId } : {}),
-          tags: itemTag,
+          tags: `${itemTag};${identityTag}`,
         });
 
         created.push({
@@ -622,6 +650,7 @@ export class WorkItemsService {
               child,
               createdItem.id,
               `${itemTag}-Child-${index}`,
+              identityTag,
             ),
           ),
         );
@@ -640,9 +669,16 @@ export class WorkItemsService {
       }
     };
     // Publish independent root items concurrently.
+    const rootParentIdentity = parent ? `azure-parent-${parent.id}` : 'root';
+
     await Promise.all(
       dto.items.map((item, index) =>
-        createRecursively(item, parent?.id, `${publishTag}-Item-${index}`),
+        createRecursively(
+          item,
+          parent?.id,
+          `${publishTag}-Item-${index}`,
+          rootParentIdentity,
+        ),
       ),
     );
 
@@ -686,6 +722,29 @@ export class WorkItemsService {
     const id = Number(segments[segments.length - 1]);
 
     return Number.isInteger(id) && id > 0 ? id : undefined;
+  }
+
+  private getGeneratedIdentityTag(
+    item: GeneratedWorkItemDto,
+    parentIdentity: string,
+  ): string {
+    const normalizedTitle = item.title
+      .trim()
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+
+    const identity = [
+      item.type.toLowerCase(),
+      normalizedTitle,
+      parentIdentity,
+    ].join('|');
+
+    const hash = createHash('sha256')
+      .update(identity)
+      .digest('hex')
+      .slice(0, 24);
+
+    return `DevFlowIdentity-${hash}`;
   }
 
   private validateWorkItemProject(workItem: AzureDevOpsWorkItem): void {

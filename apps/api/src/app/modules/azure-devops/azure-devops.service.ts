@@ -621,20 +621,9 @@ export class AzureDevOpsService {
 
     const params = new URLSearchParams({
       ids: ids.join(','),
-      fields: [
-        'System.Id',
-        'System.Title',
-        'System.WorkItemType',
-        'System.TeamProject',
-        'System.State',
-        'System.AssignedTo',
-        'System.Description',
-        'Microsoft.VSTS.Common.AcceptanceCriteria',
-      ].join(','),
       $expand: 'relations',
       'api-version': apiVersion,
     });
-
     const url = `${baseUrl}/_apis/wit/workitems?${params.toString()}`;
 
     const response = await this.requestJson<WorkItemsResponse>(url, headers, {

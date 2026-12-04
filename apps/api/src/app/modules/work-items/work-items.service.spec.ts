@@ -12,10 +12,14 @@ describe('WorkItemsService - publishGenerated', () => {
 
   const azureDevOpsService = {
     getConfiguredProject: jest.fn(() => 'AzureDevOpsAI'),
-
     findWorkItemIdsByTag: jest.fn(async (tag: string) => {
       const id = itemsByTag.get(tag);
       return id !== undefined ? [id] : [];
+    }),
+    findWorkItemsByTitle: jest.fn(async (title: string) => {
+      return Array.from(itemsById.values()).filter(
+        (item) => item.fields['System.Title'] === title.trim(),
+      );
     }),
 
     getWorkItemById: jest.fn(async (id: number) => {
@@ -51,7 +55,11 @@ describe('WorkItemsService - publishGenerated', () => {
             : [],
       };
 
-      itemsByTag.set(input.tags, id);
+      input.tags
+        .split(';')
+        .map((tag: string) => tag.trim())
+        .filter(Boolean)
+        .forEach((tag: string) => itemsByTag.set(tag, id));
       itemsById.set(id, item);
 
       return item;
@@ -152,6 +160,39 @@ describe('WorkItemsService - publishGenerated', () => {
     expect(retryResult.created[0]?.title).toBe('Implement Registration API');
 
     // 5 calls on first attempt + 1 retry.
+    expect(azureDevOpsService.createWorkItem).toHaveBeenCalledTimes(6);
+  });
+
+  it('should reuse existing work items when publishing the same proposal with a different publishId', async () => {
+    // First independent publishing request.
+    const firstResult = await service.publishGenerated(proposal);
+
+    expect(firstResult.status).toBe('partial');
+    expect(firstResult.summary.created).toBe(4);
+    expect(firstResult.summary.reused).toBe(0);
+    expect(firstResult.summary.failed).toBe(1);
+
+    // Submit the same proposal as a new request with a different publishId.
+    const secondProposal = {
+      ...proposal,
+      publishId: 'test-publish-456',
+    };
+
+    const secondResult = await service.publishGenerated(secondProposal);
+
+    expect(secondResult.status).toBe('completed');
+    expect(secondResult.success).toBe(true);
+
+    // Only the previously failed task should be created.
+    expect(secondResult.summary.created).toBe(1);
+    expect(secondResult.summary.reused).toBe(4);
+    expect(secondResult.summary.failed).toBe(0);
+
+    expect(secondResult.created[0]?.title).toBe('Implement Registration API');
+
+    expect(secondResult.reused).toHaveLength(4);
+
+    // Five initial attempts plus one retry for the failed task.
     expect(azureDevOpsService.createWorkItem).toHaveBeenCalledTimes(6);
   });
 
