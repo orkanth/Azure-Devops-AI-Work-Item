@@ -160,7 +160,19 @@ GENERATION RULES:
 13. If the requirement explicitly requests multiple Tasks,
     create them as siblings under their relevant User Story.
 14. Preserve parent_reference when explicitly provided.
-15. Never invent parent IDs or parent names.
+15. Extract the assignee into assigned_to only when the user
+    explicitly requests an assignee.
+16. Preserve the requested assignee name or email exactly.
+17. Extract priority into priority only when the user
+    explicitly requests a priority.
+18. Priority must be one of Critical, High, Medium or Low.
+19. Do not invent an assignee or priority.
+20. Apply requested assignee and priority to the relevant
+    work item. Do not put these values only in the description
+    or acceptance criteria.
+21. Leave assigned_to and priority as null when they are
+    not requested.
+22. Never invent parent IDs or parent names.
 
 OUTPUT REQUIREMENTS:
 

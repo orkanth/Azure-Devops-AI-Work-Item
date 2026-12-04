@@ -624,17 +624,22 @@ export class WorkItemsService {
           return existingId;
         }
 
-        // Create the current work item.
+        // Resolve the requested assignee before creating the work item.
+        const assignedTo = await this.resolveGeneratedAssignee(
+          item.assigned_to,
+        );
 
+        // Create the current work item.
         const createdItem = await this.azureDevOpsService.createWorkItem({
           type: item.type,
           title: item.title,
           description: item.description,
           acceptanceCriteria: item.acceptance_criteria?.join('\n'),
+          assignedTo,
+          priority: item.priority,
           ...(parentId !== undefined ? { parentId } : {}),
           tags: `${itemTag};${identityTag}`,
         });
-
         created.push({
           id: createdItem.id,
           type: item.type,
@@ -706,7 +711,56 @@ export class WorkItemsService {
       },
     };
   }
+  private async resolveGeneratedAssignee(
+    requestedAssignee?: string,
+  ): Promise<string | undefined> {
+    if (!requestedAssignee?.trim()) {
+      return undefined;
+    }
 
+    const searchTerm = requestedAssignee.trim().toLowerCase();
+    const matches =
+      await this.azureDevOpsService.searchUsers(requestedAssignee);
+
+    const exactMatches = matches.filter(
+      (user) =>
+        user.displayName.trim().toLowerCase() === searchTerm ||
+        user.email.trim().toLowerCase() === searchTerm,
+    );
+
+    // Prefer an exact match. Otherwise, accept only a unique partial match.
+    const candidates = exactMatches.length > 0 ? exactMatches : matches;
+
+    if (candidates.length === 0) {
+      throw new BadRequestException(
+        `Assignee "${requestedAssignee}" was not found in Azure DevOps.`,
+      );
+    }
+
+    if (candidates.length > 1) {
+      throw new BadRequestException(
+        `Assignee "${requestedAssignee}" is ambiguous. Please provide the full name or email address.`,
+      );
+    }
+
+    const matchedUser = candidates[0];
+
+    if (!matchedUser) {
+      throw new BadRequestException(
+        `Assignee "${requestedAssignee}" could not be resolved.`,
+      );
+    }
+
+    const email = matchedUser.email.trim();
+
+    if (!email) {
+      throw new BadRequestException(
+        `No email or identity was found for assignee "${requestedAssignee}".`,
+      );
+    }
+
+    return email;
+  }
   private getParentIdFromWorkItem(
     item: AzureDevOpsWorkItem,
   ): number | undefined {

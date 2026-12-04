@@ -58,6 +58,24 @@ class WorkItemProposal(BaseModel):
     description: str = ""
     acceptance_criteria: list[str] = Field(default_factory=list)
 
+    assigned_to: str | None = Field(
+        default=None,
+        description="Requested assignee name or email. None if not specified.",
+    )
+
+    priority: (
+        Literal[
+            "Critical",
+            "High",
+            "Medium",
+            "Low",
+        ]
+        | None
+    ) = Field(
+        default=None,
+        description="Requested priority. None if not specified.",
+    )
+
     children: list["WorkItemProposal"] = Field(default_factory=list)
 
     @model_validator(mode="after")

@@ -1,4 +1,3 @@
-
 import {
   ArrayMinSize,
   IsArray,
@@ -31,6 +30,15 @@ export class GeneratedWorkItemDto {
   @IsString()
   @MaxLength(20000)
   description?: string;
+  
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  assigned_to?: string;
+
+  @IsOptional()
+  @IsIn(['Critical', 'High', 'Medium', 'Low'])
+  priority?: 'Critical' | 'High' | 'Medium' | 'Low';
 
   @IsOptional()
   @IsArray()
