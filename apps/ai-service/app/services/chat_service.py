@@ -8,6 +8,7 @@ from app.agents.users.agent import UsersAgent
 from app.agents.rag.agent import RAGAgent
 from app.graph.workflow import build_workflow
 from app.agents.generation.agent import GenerationAgent
+from app.agents.documents.agents import DocumentsAgent
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ class ChatService:
         self.users_agent = UsersAgent()
         self.rag_agent = RAGAgent()
         self.generation_agent = GenerationAgent()
+        self.documents_agent = DocumentsAgent()
 
         self.workflow = build_workflow(
             supervisor_agent=self.supervisor_agent,
@@ -30,6 +32,7 @@ class ChatService:
             users_agent=self.users_agent,
             rag_agent=self.rag_agent,
             generation_agent=self.generation_agent,
+            documents_agent=self.documents_agent,
             checkpointer=checkpointer,
         )
 
