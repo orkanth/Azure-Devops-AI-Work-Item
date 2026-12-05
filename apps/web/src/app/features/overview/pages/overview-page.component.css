@@ -568,3 +568,62 @@
   border-radius: 8px;
   overflow-x: auto;
 }
+:host ::ng-deep .agent-response .rag-inline-citation {
+  display: inline;
+  color: var(--primary-color, #0d9488);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px dashed currentColor;
+  cursor: pointer;
+  white-space: normal;
+}
+
+:host ::ng-deep .agent-response .rag-inline-citation:hover {
+  text-decoration: underline;
+  border-bottom-style: solid;
+}
+
+:host ::ng-deep .agent-response .rag-inline-citation:focus-visible {
+  outline: 2px solid var(--primary-color, #0d9488);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+:host ::ng-deep .agent-response table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 12px 0 20px;
+  table-layout: auto;
+}
+
+:host ::ng-deep .agent-response th,
+:host ::ng-deep .agent-response td {
+  padding: 10px 14px;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--surface-border, #e5e7eb);
+}
+
+:host ::ng-deep .agent-response th {
+  font-weight: 600;
+  background: var(--surface-ground, #f8fafc);
+  white-space: nowrap;
+}
+
+:host ::ng-deep .agent-response td {
+  overflow-wrap: break-word;
+}
+
+:host ::ng-deep .agent-response tr:last-child td {
+  border-bottom: none;
+}
+
+@media (max-width: 768px) {
+  :host ::ng-deep .agent-response table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}

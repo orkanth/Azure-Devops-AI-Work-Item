@@ -5,6 +5,7 @@ import {
   inject,
   signal,
   OnInit,
+  HostListener,
 } from '@angular/core';
 import { AppFeedbackService } from '../../../core/services/app-feedback.service';
 import { WorkspaceNavigationService } from '../../../core/services/workspace-navigation.service';
@@ -366,18 +367,7 @@ export class OverviewPageComponent implements OnInit {
       },
     });
   }
-
-  renderMarkdown(content: string | null | undefined): string {
-    if (!content) {
-      return '';
-    }
-
-    return marked.parse(content, {
-      async: false,
-      gfm: true,
-      breaks: true,
-    }) as string;
-  }
+ 
 
   uniqueSources(sources: ChatSource[] | null | undefined): ChatSource[] {
     if (!sources?.length) {
@@ -407,5 +397,170 @@ export class OverviewPageComponent implements OnInit {
 
       return match && citedSourceNumbers.has(Number(match[1]));
     });
+  }
+
+renderMarkdown(
+  content: string | null | undefined,
+  sources: ChatSource[] | null | undefined,
+): string {
+  if (!content) {
+    return '';
+  }
+
+  const sourceByNumber = new Map<number, ChatSource>();
+
+  for (const source of sources ?? []) {
+    const match = source.source.match(/^Source\s+(\d+)$/i);
+
+    if (match) {
+      sourceByNumber.set(Number(match[1]), source);
+    }
+  }
+
+  const citationHtml = new Map<string, string>();
+  let citationIndex = 0;
+
+  // Replace citation groups with safe placeholders before Markdown parsing.
+  const contentWithPlaceholders = content.replace(
+    /(?:\s*\[Source\s+\d+\])+/gi,
+    (citationGroup) => {
+      const sourceNumbers = [
+        ...citationGroup.matchAll(/\[Source\s+(\d+)\]/gi),
+      ].map((match) => Number(match[1]));
+
+      const groupedSources = new Map<
+        string,
+        { source: ChatSource; pages: Set<number> }
+      >();
+
+      for (const number of sourceNumbers) {
+        const source = sourceByNumber.get(number);
+
+        if (!source) {
+          continue;
+        }
+
+        let group = groupedSources.get(source.document_id);
+
+        if (!group) {
+          group = {
+            source,
+            pages: new Set<number>(),
+          };
+
+          groupedSources.set(source.document_id, group);
+        }
+
+        if (
+          /\.pdf$/i.test(source.file_name) &&
+          typeof source.page_number === 'number' &&
+          Number.isInteger(source.page_number) &&
+          source.page_number > 0
+        ) {
+          group.pages.add(source.page_number);
+        }
+      }
+
+      if (!groupedSources.size) {
+        return citationGroup;
+      }
+
+      const links = [...groupedSources.values()].map(
+        ({ source, pages }) => {
+          const sortedPages = [...pages].sort((a, b) => a - b);
+
+          const label =
+            /\.pdf$/i.test(source.file_name) && sortedPages.length
+              ? `${source.file_name} · ${
+                  sortedPages.length === 1 ? 'Page' : 'Pages'
+                } ${sortedPages.join(', ')}`
+              : source.file_name;
+
+          const documentId = encodeURIComponent(source.document_id);
+
+          return `<a href="#rag-document-${documentId}" class="rag-inline-citation" title="Download ${this.escapeHtml(source.file_name)}">${this.escapeHtml(label)}</a>`;
+        },
+      );
+
+      const placeholder = `RAGCITATIONPLACEHOLDER${citationIndex++}END`;
+
+      citationHtml.set(placeholder, links.join(', '));
+
+      return ` ${placeholder}`;
+    },
+  );
+
+  // Parse the Markdown first, preserving tables and other formatting.
+  let renderedHtml = marked.parse(contentWithPlaceholders, {
+    async: false,
+    gfm: true,
+    breaks: true,
+  }) as string;
+
+  // Insert clickable links only after Markdown parsing is complete.
+  for (const [placeholder, html] of citationHtml) {
+    renderedHtml = renderedHtml.replace(placeholder, html);
+  }
+
+  return renderedHtml;
+}
+private escapeHtml(value: string): string {
+  const entities: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  };
+
+  return value.replace(/[&<>"']/g, (character: string): string => {
+    return entities[character] ?? character;
+  });
+}
+
+  /**
+   * Handles clicks on dynamically generated inline citation links.
+   */
+  @HostListener('click', ['$event'])
+  onInlineCitationClick(event: MouseEvent): void {
+    const target = event.target;
+
+    if (!(target instanceof Element)) {
+      return;
+    }
+
+    const citation = target.closest<HTMLAnchorElement>('a.rag-inline-citation');
+
+    if (!citation) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const href = citation.getAttribute('href') ?? '';
+    const prefix = '#rag-document-';
+
+    if (!href.startsWith(prefix)) {
+      return;
+    }
+
+    let documentId: string;
+
+    try {
+      documentId = decodeURIComponent(href.slice(prefix.length));
+    } catch {
+      return;
+    }
+
+    const source = this.chatResponse()?.sources?.find(
+      (item) => item.document_id === documentId,
+    );
+
+    if (!source) {
+      this.chatError.set('Unable to locate the cited document.');
+      return;
+    }
+
+    this.openSourceDocument(source);
   }
 }

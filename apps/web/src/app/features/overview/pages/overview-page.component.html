@@ -53,7 +53,9 @@
 
         <div
           class="agent-response"
-          [innerHTML]="renderMarkdown(response.agent_response)"
+          [innerHTML]="
+            renderMarkdown(response.agent_response, response.sources)
+          "
         ></div>
       </div>
     </div>
@@ -177,27 +179,7 @@
       }
     }
 
-    <!-- RAG Sources -->
-    @if (response.intent === 'rag' && getCitedSources(response).length) {
-      <div class="source-documents">
-        <h3>
-          <i class="pi pi-book"></i>
-          Sources
-        </h3>
-
-        @for (source of getCitedSources(response); track source.document_id) {
-          <button
-            type="button"
-            class="source-document-link"
-            (click)="openSourceDocument(source)"
-          >
-            <i class="pi pi-file-word"></i>
-            <span>{{ source.file_name }}</span>
-            <i class="pi pi-download"></i>
-          </button>
-        }
-      </div>
-    }
+ 
   </section>
 }
 
