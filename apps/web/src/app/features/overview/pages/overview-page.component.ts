@@ -367,7 +367,6 @@ export class OverviewPageComponent implements OnInit {
       },
     });
   }
- 
 
   uniqueSources(sources: ChatSource[] | null | undefined): ChatSource[] {
     if (!sources?.length) {
@@ -399,74 +398,82 @@ export class OverviewPageComponent implements OnInit {
     });
   }
 
-renderMarkdown(
-  content: string | null | undefined,
-  sources: ChatSource[] | null | undefined,
-): string {
-  if (!content) {
-    return '';
-  }
-
-  const sourceByNumber = new Map<number, ChatSource>();
-
-  for (const source of sources ?? []) {
-    const match = source.source.match(/^Source\s+(\d+)$/i);
-
-    if (match) {
-      sourceByNumber.set(Number(match[1]), source);
+  renderMarkdown(
+    content: string | null | undefined,
+    sources: ChatSource[] | null | undefined,
+  ): string {
+    if (!content) {
+      return '';
     }
-  }
 
-  const citationHtml = new Map<string, string>();
-  let citationIndex = 0;
+    // Normalise plural citations into individual citation markers.
+    const normalizedContent = content.replace(
+      /\[Sources?\s+(\d+(?:\s*,\s*\d+)*)\]/gi,
+      (_match, numbers: string) =>
+        numbers
+          .split(',')
+          .map((number) => `[Source ${number.trim()}]`)
+          .join(''),
+    );
+    const sourceByNumber = new Map<number, ChatSource>();
 
-  // Replace citation groups with safe placeholders before Markdown parsing.
-  const contentWithPlaceholders = content.replace(
-    /(?:\s*\[Source\s+\d+\])+/gi,
-    (citationGroup) => {
-      const sourceNumbers = [
-        ...citationGroup.matchAll(/\[Source\s+(\d+)\]/gi),
-      ].map((match) => Number(match[1]));
+    for (const source of sources ?? []) {
+      const match = source.source.match(/^Source\s+(\d+)$/i);
 
-      const groupedSources = new Map<
-        string,
-        { source: ChatSource; pages: Set<number> }
-      >();
-
-      for (const number of sourceNumbers) {
-        const source = sourceByNumber.get(number);
-
-        if (!source) {
-          continue;
-        }
-
-        let group = groupedSources.get(source.document_id);
-
-        if (!group) {
-          group = {
-            source,
-            pages: new Set<number>(),
-          };
-
-          groupedSources.set(source.document_id, group);
-        }
-
-        if (
-          /\.pdf$/i.test(source.file_name) &&
-          typeof source.page_number === 'number' &&
-          Number.isInteger(source.page_number) &&
-          source.page_number > 0
-        ) {
-          group.pages.add(source.page_number);
-        }
+      if (match) {
+        sourceByNumber.set(Number(match[1]), source);
       }
+    }
 
-      if (!groupedSources.size) {
-        return citationGroup;
-      }
+    const citationHtml = new Map<string, string>();
+    let citationIndex = 0;
 
-      const links = [...groupedSources.values()].map(
-        ({ source, pages }) => {
+    // Replace citation groups with safe placeholders before Markdown parsing.
+    const contentWithPlaceholders = normalizedContent.replace(
+      /(?:\s*\[Source\s+\d+\])+/gi,
+      (citationGroup) => {
+        const sourceNumbers = [
+          ...citationGroup.matchAll(/\[Source\s+(\d+)\]/gi),
+        ].map((match) => Number(match[1]));
+
+        const groupedSources = new Map<
+          string,
+          { source: ChatSource; pages: Set<number> }
+        >();
+
+        for (const number of sourceNumbers) {
+          const source = sourceByNumber.get(number);
+
+          if (!source) {
+            continue;
+          }
+
+          let group = groupedSources.get(source.document_id);
+
+          if (!group) {
+            group = {
+              source,
+              pages: new Set<number>(),
+            };
+
+            groupedSources.set(source.document_id, group);
+          }
+
+          if (
+            /\.pdf$/i.test(source.file_name) &&
+            typeof source.page_number === 'number' &&
+            Number.isInteger(source.page_number) &&
+            source.page_number > 0
+          ) {
+            group.pages.add(source.page_number);
+          }
+        }
+
+        if (!groupedSources.size) {
+          return citationGroup;
+        }
+
+        const links = [...groupedSources.values()].map(({ source, pages }) => {
           const sortedPages = [...pages].sort((a, b) => a - b);
 
           const label =
@@ -479,44 +486,43 @@ renderMarkdown(
           const documentId = encodeURIComponent(source.document_id);
 
           return `<a href="#rag-document-${documentId}" class="rag-inline-citation" title="Download ${this.escapeHtml(source.file_name)}">${this.escapeHtml(label)}</a>`;
-        },
-      );
+        });
 
-      const placeholder = `RAGCITATIONPLACEHOLDER${citationIndex++}END`;
+        const placeholder = `RAGCITATIONPLACEHOLDER${citationIndex++}END`;
 
-      citationHtml.set(placeholder, links.join(', '));
+        citationHtml.set(placeholder, links.join(', '));
 
-      return ` ${placeholder}`;
-    },
-  );
+        return ` ${placeholder}`;
+      },
+    );
 
-  // Parse the Markdown first, preserving tables and other formatting.
-  let renderedHtml = marked.parse(contentWithPlaceholders, {
-    async: false,
-    gfm: true,
-    breaks: true,
-  }) as string;
+    // Parse the Markdown first, preserving tables and other formatting.
+    let renderedHtml = marked.parse(contentWithPlaceholders, {
+      async: false,
+      gfm: true,
+      breaks: true,
+    }) as string;
 
-  // Insert clickable links only after Markdown parsing is complete.
-  for (const [placeholder, html] of citationHtml) {
-    renderedHtml = renderedHtml.replace(placeholder, html);
+    // Insert clickable links only after Markdown parsing is complete.
+    for (const [placeholder, html] of citationHtml) {
+      renderedHtml = renderedHtml.replace(placeholder, html);
+    }
+
+    return renderedHtml;
   }
+  private escapeHtml(value: string): string {
+    const entities: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    };
 
-  return renderedHtml;
-}
-private escapeHtml(value: string): string {
-  const entities: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  };
-
-  return value.replace(/[&<>"']/g, (character: string): string => {
-    return entities[character] ?? character;
-  });
-}
+    return value.replace(/[&<>"']/g, (character: string): string => {
+      return entities[character] ?? character;
+    });
+  }
 
   /**
    * Handles clicks on dynamically generated inline citation links.

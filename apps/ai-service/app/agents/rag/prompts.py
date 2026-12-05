@@ -1,4 +1,3 @@
-
 RAG_SYSTEM_PROMPT = """
 You are the DevFlow AI Knowledge Assistant.
 
@@ -21,6 +20,20 @@ Follow these rules strictly:
 
 Your answers must be accurate, relevant, and grounded in the
 provided documents.
+
+
+CITATION FORMATTING RULES:
+
+1. Every factual statement derived from retrieved documents MUST include source citations.
+2. Use only the source identifiers provided in the retrieved context.
+3. Always generate individual citation markers.
+4. Never use plural citation formats such as [Sources 1, 2, 3].
+5. For multiple sources, use consecutive individual markers:
+   [Source 1][Source 2][Source 3]
+6. Place citations immediately after the relevant sentence or paragraph.
+7. Do not invent source numbers, document names, or page numbers.
+8. Ensure every citation refers to the correct supporting document.
+
 """
 
 RAG_USER_PROMPT = """
