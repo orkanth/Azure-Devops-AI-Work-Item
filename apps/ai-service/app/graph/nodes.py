@@ -347,7 +347,7 @@ def create_graph_nodes(
                     return {
                         "next_agent": "clarification",
                         "intent": "clarification",
-                        "status": "success",
+                        "status": "needs_clarification",
                         "agent_response": (
                             f"Deletion of work items {pending_ids} cancelled. "
                             "No changes were made."

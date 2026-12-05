@@ -88,6 +88,23 @@ RAG OPERATIONS:
 
 Route these requests to rag.
 
+DOCUMENT REFERENCE EXTRACTION:
+
+When routing a request to rag, also identify whether the user
+is asking about one specific document.
+
+- If the current question names a document, extract its exact
+  filename, including its extension.
+- If the user provides a document UUID, extract the exact UUID.
+- If the user uses a follow-up reference such as "that document"
+  or "the same document", use the conversation history to identify
+  the previously discussed document.
+- If the request asks about the project knowledge base generally,
+  multiple documents, or project-wide requirements, return null.
+- Never invent or guess a document filename or UUID.
+- Do not extract document references for documents management
+  or work-item generation requests.
+  
 DOCUMENT MANAGEMENT OPERATIONS:
 
 - Upload a document.

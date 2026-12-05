@@ -139,6 +139,7 @@ async def test_rag_routing():
     rag.answer_question.assert_awaited_once_with(
         question="Explain authentication",
         project_id="AzureDevOpsAI",
+        document_reference=None,
     )
 
     assert work_items.call_count == 0

@@ -217,3 +217,43 @@ async def test_supervisor_uses_current_question_with_previous_context(mock_llm):
     sent_messages = structured_llm.ainvoke.call_args.args[0]
 
     assert sent_messages[-1].content == "Show his completed tasks"
+
+
+@pytest.mark.asyncio
+async def test_supervisor_passes_specific_document_reference(mock_llm):
+    llm, structured_llm = mock_llm
+
+    structured_llm.ainvoke = AsyncMock(
+        return_value=SupervisorDecision(
+            next_agent="rag",
+            reason="The user asked about a specific document.",
+            document_reference="Sample_BRD_v3.docx",
+        )
+    )
+
+    agent = SupervisorAgent(llm=llm)
+
+    result = await agent({"question": "Summarise Sample_BRD_v3.docx"})
+
+    assert result["next_agent"] == "rag"
+    assert result["document_reference"] == "Sample_BRD_v3.docx"
+
+
+@pytest.mark.asyncio
+async def test_supervisor_does_not_filter_project_wide_rag_request(mock_llm):
+    llm, structured_llm = mock_llm
+
+    structured_llm.ainvoke = AsyncMock(
+        return_value=SupervisorDecision(
+            next_agent="rag",
+            reason="The user asked about project-wide requirements.",
+            document_reference=None,
+        )
+    )
+
+    agent = SupervisorAgent(llm=llm)
+
+    result = await agent({"question": "What are the project requirements?"})
+
+    assert result["next_agent"] == "rag"
+    assert result["document_reference"] is None

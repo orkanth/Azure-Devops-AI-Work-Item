@@ -29,6 +29,15 @@ class SupervisorDecision(BaseModel):
         default=None,
         description="Question to ask when the user's request is unclear.",
     )
+    document_reference: str | None = Field(
+        default=None,
+        description=(
+            "Exact document filename or document UUID when the user asks "
+            "about one specific document. Use conversation history to "
+            "resolve follow-up references. Return null for project-wide "
+            "questions or when no specific document is identified."
+        ),
+    )
 
 
 class SupervisorAgent:
@@ -90,21 +99,28 @@ class SupervisorAgent:
                 messages=state.get("messages", []),
             )
 
+            # Handle clarification separately.
             if decision.next_agent == "clarification":
                 return {
                     "next_agent": "clarification",
                     "intent": "clarification",
-                    "agent_response": (
-                        decision.clarification_question
-                        or "Could you please clarify your request?"
-                    ),
+                    "clarification_question": decision.clarification_question,
+                    "agent_response": decision.clarification_question
+                    or ("Could you please clarify your request?"),
+                    "document_reference": None,
                     "status": "needs_clarification",
                     "error": None,
                 }
 
+            # Normal routing response.
             return {
                 "next_agent": decision.next_agent,
                 "intent": decision.next_agent,
+                "document_reference": (
+                    decision.document_reference
+                    if decision.next_agent == "rag"
+                    else None
+                ),
                 "agent_response": "",
                 "status": "routing",
                 "error": None,
