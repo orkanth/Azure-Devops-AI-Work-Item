@@ -70,7 +70,7 @@ def test_save_chunks_replaces_existing_chunks(
     valid_chunks,
 ):
     mock_cursor = MagicMock()
-    mock_cursor.fetchone.return_value = ("project-123",)
+    mock_cursor.fetchone.return_value = ("project-123", "processing")
 
     mock_connection = MagicMock()
     mock_connection.cursor.return_value.__enter__.return_value = mock_cursor
@@ -101,7 +101,7 @@ def test_save_chunks_rolls_back_when_insert_fails(
     valid_chunks,
 ):
     mock_cursor = MagicMock()
-    mock_cursor.fetchone.return_value = ("project-123",)
+    mock_cursor.fetchone.return_value = ("project-123", "processing")
 
     mock_cursor.executemany.side_effect = Exception("Database insertion failed")
 
@@ -326,7 +326,9 @@ def test_resolve_document_id_by_exact_filename(repository):
     query, params = mock_cursor.execute.call_args.args
 
     assert "WHERE project_id = %s" in query
-    assert params == ("project-123", None, "requirements.docx")
+    assert params == ("project-123", "requirements.docx")
+    assert "is_current = TRUE" in query
+    assert "LOWER(file_name) = LOWER(%s)" in query
 
 
 def test_resolve_document_id_by_uuid(repository):
@@ -358,8 +360,12 @@ def test_resolve_document_id_by_uuid(repository):
     assert params == (
         "project-123",
         str(document_id),
-        str(document_id),
     )
+
+    query, _ = mock_cursor.execute.call_args.args
+
+    assert "id = %s::uuid" in query
+    assert "is_current = TRUE" not in query
 
 
 def test_resolve_document_id_rejects_document_not_in_project(repository):

@@ -79,3 +79,45 @@ class RAGRetrievalService:
             "chunks": chunks,
             "context": context,
         }
+
+    async def retrieve_all_document_chunks(
+        self,
+        project_id: str,
+        document_reference: str,
+    ) -> dict:
+        """Retrieve all indexed chunks from a specific document."""
+
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise ValueError("Project ID cannot be empty.")
+
+        if not isinstance(document_reference, str) or not document_reference.strip():
+            raise ValueError("Document reference cannot be empty.")
+
+        project_id = project_id.strip()
+        document_reference = document_reference.strip()
+
+        # Resolve the exact document within the project.
+        document_id = await asyncio.to_thread(
+            self.knowledge_repository.resolve_document_id,
+            project_id,
+            document_reference,
+        )
+
+        # Retrieve every indexed chunk from that document.
+        chunks = await asyncio.to_thread(
+            self.knowledge_repository.get_all_document_chunks,
+            project_id,
+            document_id,
+        )
+
+        # Build context using the existing context builder.
+        context = self.context_builder.build_context(chunks)
+
+        return {
+            "query": None,
+            "project_id": project_id,
+            "document_id": document_id,
+            "total_results": len(chunks),
+            "chunks": chunks,
+            "context": context,
+        }

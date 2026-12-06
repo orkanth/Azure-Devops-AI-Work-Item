@@ -19,6 +19,11 @@ class ChatResponse(BaseModel):
     filters: dict = Field(default_factory=dict)
     tool_results: list = Field(default_factory=list)
     sources: list = Field(default_factory=list)
+
+    citation_validation: dict | None = None
+    evidence_verification: dict | None = None
+    evidence_verification_error: str | None = None
+
     clarification_options: list = Field(default_factory=list)
     error: str | None = None
     work_item_intent: str | None = None

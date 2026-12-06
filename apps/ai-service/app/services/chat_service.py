@@ -94,6 +94,11 @@ class ChatService:
                 "filters": result.get("filters", {}),
                 "tool_results": result.get("tool_results", []),
                 "sources": result.get("sources", []),
+                "citation_validation": result.get("citation_validation"),
+                "evidence_verification": result.get("evidence_verification"),
+                "evidence_verification_error": result.get(
+                    "evidence_verification_error"
+                ),
                 "clarification_options": result.get("clarification_options", []),
                 "error": result.get("error"),
             }

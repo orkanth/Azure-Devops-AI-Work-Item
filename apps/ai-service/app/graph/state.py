@@ -48,6 +48,9 @@ class DevFlowState(TypedDict, total=False):
     document_reference: str | None
     retrieved_context: str
     sources: list[dict[str, Any]]
+    citation_validation: dict[str, Any] | None
+    evidence_verification: dict[str, Any] | None
+    evidence_verification_error: str | None
 
     # Workflow status
     status: str

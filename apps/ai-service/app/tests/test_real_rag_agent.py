@@ -1,4 +1,3 @@
-
 import asyncio
 
 from app.agents.rag.agent import RAGAgent
@@ -24,6 +23,27 @@ async def main():
         print(source)
 
     print("\nTotal retrieved chunks:", result["total_results"])
+
+    print("\n========== CITATION VALIDATION ==========\n")
+    print(result.get("citation_validation"))
+
+    print("\n========== EVIDENCE VERIFICATION ==========\n")
+
+    verification = result.get("evidence_verification")
+
+    if verification:
+        print("Overall status:", verification["overall_status"])
+
+        for index, claim in enumerate(verification["claims"], start=1):
+            print(f"\nClaim {index}: {claim['claim']}")
+            print("Citations:", claim["citation_numbers"])
+            print("Status:", claim["status"])
+            print("Reason:", claim["reason"])
+    else:
+        print("Evidence verification unavailable.")
+
+    if result.get("evidence_verification_error"):
+        print("Verification error:", result["evidence_verification_error"])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,12 @@
+import logging
+
+from app.agents.rag.evidence_verifier import RAGEvidenceVerifier
 from app.agents.rag.prompts import RAG_SYSTEM_PROMPT, RAG_USER_PROMPT
 from app.rag.retrieval import RAGRetrievalService
 from app.services.llm_service import LLMService
+from app.agents.rag.citation_validator import RAGCitationValidator
+
+logger = logging.getLogger(__name__)
 
 
 class RAGAgent:
@@ -10,11 +16,16 @@ class RAGAgent:
         self,
         retrieval_service: RAGRetrievalService | None = None,
         llm_service: LLMService | None = None,
+        evidence_verifier: RAGEvidenceVerifier | None = None,
     ):
         self.retrieval_service = retrieval_service or RAGRetrievalService()
 
         self.llm_service = llm_service or LLMService()
         self.llm = self.llm_service.llm
+
+        self.evidence_verifier = evidence_verifier or RAGEvidenceVerifier(
+            self.llm_service
+        )
 
     async def answer_question(
         self,
@@ -32,12 +43,21 @@ class RAGAgent:
             raise ValueError("Project ID cannot be empty.")
 
         # 1. Retrieve relevant project knowledge.
-        retrieval_result = await self.retrieval_service.retrieve(
-            query=question.strip(),
-            project_id=project_id.strip(),
-            limit=limit,
-            document_reference=document_reference,
-        )
+        if document_reference:
+            # Inspect the complete selected document.
+            retrieval_result = (
+                await self.retrieval_service.retrieve_all_document_chunks(
+                    project_id=project_id.strip(),
+                    document_reference=document_reference,
+                )
+            )
+        else:
+            # Preserve existing hybrid retrieval for normal questions.
+            retrieval_result = await self.retrieval_service.retrieve(
+                query=question.strip(),
+                project_id=project_id.strip(),
+                limit=limit,
+            )
 
         context = retrieval_result["context"]
 
@@ -48,13 +68,28 @@ class RAGAgent:
                     "I couldn't find relevant information in the "
                     "available project documents to answer this question."
                 ),
-                "project_id": project_id,
+                "project_id": project_id.strip(),
                 "sources": [],
                 "total_results": 0,
                 "context": "",
+                "citation_validation": {
+                    "is_valid": True,
+                    "invalid_source_numbers": [],
+                },
+                "evidence_verification": None,
+                "evidence_verification_error": None,
             }
 
-        # 3. Build the LLM prompt.
+        # 3. Build source references BEFORE citation validation.
+        valid_chunks = [
+            chunk
+            for chunk in retrieval_result["chunks"]
+            if isinstance(chunk.get("content"), str) and chunk["content"].strip()
+        ]
+
+        sources = self._build_sources(valid_chunks)
+
+        # 4. Build the LLM prompt.
         user_prompt = RAG_USER_PROMPT.format(
             question=question.strip(),
             context=context,
@@ -65,7 +100,7 @@ class RAGAgent:
             ("human", user_prompt),
         ]
 
-        # 4. Generate an answer using retrieved context.
+        # 5. Generate an answer using retrieved context.
         response = await self.llm.ainvoke(messages)
 
         answer = self._extract_text(response.content)
@@ -73,15 +108,44 @@ class RAGAgent:
         if not answer:
             raise ValueError("The RAG LLM returned an empty answer.")
 
-        # 5. Build source references.
-        sources = self._build_sources(retrieval_result["chunks"])
+        # 6. Validate citations against retrieved sources.
+        citation_result = RAGCitationValidator.validate(
+            answer=answer,
+            sources=sources,
+        )
 
+        # 7. Verify generated claims against retrieved evidence.
+        evidence_verification = None
+        evidence_verification_error = None
+
+        try:
+            verification_result = await self.evidence_verifier.verify(
+                question=question.strip(),
+                answer=answer,
+                sources=sources,
+                chunks=valid_chunks,
+            )
+
+            evidence_verification = verification_result.model_dump()
+
+        except Exception:
+            logger.exception("RAG evidence verification failed.")
+
+            evidence_verification_error = (
+                "Evidence verification could not be completed."
+            )
         return {
-            "answer": answer,
-            "context": retrieval_result["context"],
+            "answer": citation_result["answer"],
+            "context": context,
             "project_id": project_id.strip(),
             "sources": sources,
             "total_results": retrieval_result["total_results"],
+            "citation_validation": {
+                "is_valid": citation_result["is_valid"],
+                "invalid_source_numbers": (citation_result["invalid_source_numbers"]),
+            },
+            "evidence_verification": evidence_verification,
+            "evidence_verification_error": evidence_verification_error,
         }
 
     @staticmethod

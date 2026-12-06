@@ -196,13 +196,8 @@ class KnowledgeRepository:
 
         return len(validated_chunks)
 
-    def resolve_document_id(
-        self,
-        project_id: str,
-        document_reference: str,
-    ) -> str:
-        """Resolve an exact document UUID or filename within a project."""
-
+    def resolve_document_id(self, project_id: str, document_reference: str) -> str:
+        """Resolve an exact document UUID or the active version of a filename."""
         if not project_id or not project_id.strip():
             raise ValueError("Project ID is required.")
 
@@ -218,20 +213,32 @@ class KnowledgeRepository:
 
         with self._get_connection() as connection:
             with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT id, file_name, status
-                    FROM documents
-                    WHERE project_id = %s
-                    AND is_current = TRUE
-                    AND status = 'indexed'
-                    AND (
-                        id = %s::uuid
-                        OR LOWER(file_name) = LOWER(%s)
+
+                if document_uuid:
+                    # UUID lookup: allow any indexed version, including historical.
+                    cursor.execute(
+                        """
+                        SELECT id, file_name, status
+                        FROM documents
+                        WHERE project_id = %s
+                        AND id = %s::uuid
+                        AND status = 'indexed'
+                        """,
+                        (project_id, document_uuid),
                     )
-                    """,
-                    (project_id, document_uuid, reference),
-                )
+                else:
+                    # Filename lookup: resolve only the active version.
+                    cursor.execute(
+                        """
+                        SELECT id, file_name, status
+                        FROM documents
+                        WHERE project_id = %s
+                        AND LOWER(file_name) = LOWER(%s)
+                        AND is_current = TRUE
+                        AND status = 'indexed'
+                        """,
+                        (project_id, reference),
+                    )
 
                 documents = cursor.fetchall()
 
@@ -249,12 +256,63 @@ class KnowledgeRepository:
         document_id, file_name, status = documents[0]
 
         if status != "indexed":
-            raise ValueError(
-                f"Document '{file_name}' is not indexed yet. "
-                f"Current status: {status}."
-            )
+            raise ValueError(f"Document '{file_name}' is not indexed.")
 
         return str(document_id)
+
+    def get_all_document_chunks(
+        self,
+        project_id: str,
+        document_id: str,
+    ) -> list[dict]:
+        """Retrieve every indexed chunk belonging to a specific document."""
+
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise ValueError("Project ID is required.")
+
+        try:
+            document_id = str(UUID(document_id))
+        except (ValueError, TypeError) as exc:
+            raise ValueError("Invalid document ID.") from exc
+
+        with self._get_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        kc.document_id,
+                        kc.project_id,
+                        d.file_name,
+                        kc.content,
+                        kc.chunk_index,
+                        kc.page_number,
+                        kc.metadata
+                    FROM knowledge_chunks kc
+                    JOIN documents d
+                        ON d.id = kc.document_id
+                    WHERE kc.project_id = %s
+                        AND kc.document_id = %s
+                        AND d.project_id = kc.project_id
+                        AND d.status = 'indexed'
+                    ORDER BY kc.chunk_index ASC
+                    """,
+                    (project_id.strip(), document_id),
+                )
+
+                rows = cursor.fetchall()
+
+        return [
+            {
+                "document_id": str(row[0]),
+                "project_id": row[1],
+                "file_name": row[2],
+                "content": row[3],
+                "chunk_index": row[4],
+                "page_number": row[5],
+                "metadata": row[6],
+            }
+            for row in rows
+        ]
 
     def search_similar_chunks(
         self,
@@ -299,13 +357,14 @@ class KnowledgeRepository:
                         ON d.id = kc.document_id
                     WHERE kc.project_id = %s
                         AND d.project_id = kc.project_id
-                        AND d.status = 'indexed'
-                        AND d.is_current = TRUE
+                        AND d.status = 'indexed' 
                 """
 
                 params = [embedding, project_id]
 
-                if document_id is not None:
+                if document_id is None:
+                    query += " AND d.is_current = TRUE"
+                else:
                     query += " AND kc.document_id = %s"
                     params.append(document_id)
 
@@ -400,8 +459,7 @@ class KnowledgeRepository:
                         ON d.id = kc.document_id
                     WHERE kc.project_id = %s
                     AND d.project_id = kc.project_id
-                    AND d.status = 'indexed'
-                    AND d.is_current = TRUE
+                    AND d.status = 'indexed' 
                     AND to_tsvector(
                         'simple',
                         replace(kc.content, '/', ' ')
@@ -410,7 +468,9 @@ class KnowledgeRepository:
 
                 params = [search_query, project_id, search_query]
 
-                if document_id is not None:
+                if document_id is None:
+                    sql += " AND d.is_current = TRUE"
+                else:
                     sql += " AND kc.document_id = %s"
                     params.append(document_id)
 
