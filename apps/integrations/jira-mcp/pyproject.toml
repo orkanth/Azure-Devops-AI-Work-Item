@@ -1,0 +1,14 @@
+[project]
+name = "jira-mcp-server"
+version = "0.1.0"
+description = "FastMCP tools for Jira Cloud REST APIs"
+requires-python = ">=3.11"
+dependencies = [
+    "fastmcp",
+    "httpx",
+    "pydantic",
+    "pydantic-settings",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
