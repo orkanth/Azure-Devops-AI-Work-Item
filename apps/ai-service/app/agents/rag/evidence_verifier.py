@@ -9,7 +9,7 @@ class RAGEvidenceVerifier:
 You are an evidence verification component in an enterprise RAG system.
 
 Your task is to verify factual claims in a generated answer against
-the supplied retrieved source excerpts.
+the supplied source evidence.
 
 STRICT RULES:
 
@@ -46,31 +46,29 @@ STRICT RULES:
 
 IMPORTANT: ABSENCE-OF-EVIDENCE VERIFICATION
 
-14. The supplied evidence consists of retrieved excerpts or chunks.
-    It does not necessarily represent the complete contents of a document.
+14. Use all supplied source evidence when verifying claims.
+    Do not restrict verification to only the sources cited
+    in the generated answer.
 
-15. Do not interpret information missing from retrieved excerpts as
-    proof that the information is absent from the complete document.
+15. When DOCUMENT COVERAGE confirms that all indexed chunks
+    from the selected document have been retrieved, inspect
+    all supplied chunks before evaluating absence claims.
 
-16. For claims such as:
-    - "Salary is not specified in the documents."
-    - "Retirement age is not mentioned."
-    - "No approval authority is defined."
+16. If the information is absent from all supplied extracted
+    content, an absence claim may be marked SUPPORTED.
+    The claim must still reference valid source citations.
 
-    Mark the claim UNSUPPORTED if the supplied evidence merely fails
-    to establish whether the information exists elsewhere.
+17. When DOCUMENT COVERAGE indicates partial retrieval,
+    never conclude that information is absent from the
+    complete document merely because it is missing from
+    retrieved excerpts.
 
-17. A claim that information is absent can only be marked SUPPORTED
-    when the supplied evidence explicitly establishes that absence,
-    or when complete-document inspection confirms that the information
-    is absent.
+18. Distinguish between information not found in retrieved
+    evidence and information confirmed absent from complete
+    extracted document content.
 
-18. Explain the difference between:
-    - Information not found in the retrieved evidence.
-    - Information confirmed absent from the complete document.
-
-19. Never claim that an entire document lacks information based
-    only on a limited set of retrieved chunks.
+19. Never claim that unprocessed images, scanned pages,
+    or other unextracted content were inspected.
 """
 
     @staticmethod
@@ -159,10 +157,11 @@ IMPORTANT: ABSENCE-OF-EVIDENCE VERIFICATION
         answer: str,
         sources: list[dict],
         chunks: list[dict],
+        complete_document: bool = False,
     ) -> RAGVerificationResult:
         """Verify factual claims against their cited source evidence."""
 
-        # 1. Validate inputs before invoking the LLM.
+        # 1. Validate inputs.
         if not isinstance(question, str) or not question.strip():
             raise ValueError("Question cannot be empty.")
 
@@ -175,7 +174,10 @@ IMPORTANT: ABSENCE-OF-EVIDENCE VERIFICATION
         if not isinstance(chunks, list):
             raise ValueError("Chunks must be a list.")
 
-        # 2. Keep only usable chunks before assigning source numbers.
+        if not isinstance(complete_document, bool):
+            raise ValueError("complete_document must be a boolean.")
+
+        # 2. Keep only usable chunks.
         valid_chunks = [
             chunk
             for chunk in chunks
@@ -186,7 +188,7 @@ IMPORTANT: ABSENCE-OF-EVIDENCE VERIFICATION
             )
         ]
 
-        # 3. Build evidence using the same source numbering convention.
+        # 3. Build numbered source evidence.
         evidence_parts = []
 
         for index, chunk in enumerate(valid_chunks, start=1):
@@ -207,7 +209,39 @@ IMPORTANT: ABSENCE-OF-EVIDENCE VERIFICATION
 
         evidence = "\n\n".join(evidence_parts)
 
-        # 4. Prepare verification prompt.
+        # 4. Tell the verifier how much of the document was retrieved.
+        if complete_document:
+            document_coverage = """
+DOCUMENT COVERAGE:
+
+All indexed chunks from the selected document have been retrieved.
+
+You may verify absence-of-information claims against the complete
+extracted document content supplied below.
+
+If information is absent from all supplied extracted content,
+the absence claim may be marked SUPPORTED, provided the answer
+has valid citations to the supplied evidence.
+
+Important:
+This confirms coverage of indexed extracted content only.
+Do not claim that unprocessed images, scanned pages, or other
+unextracted content were inspected.
+"""
+        else:
+            document_coverage = """
+DOCUMENT COVERAGE:
+
+The supplied evidence represents partial retrieval.
+
+Do not conclude that information is absent from the complete document
+merely because it is missing from the retrieved excerpts.
+
+Absence-of-information claims must remain UNSUPPORTED unless the
+supplied evidence explicitly establishes the absence.
+"""
+
+        # 5. Prepare verification prompt.
         prompt = f"""
 USER QUESTION:
 {question.strip()}
@@ -218,18 +252,14 @@ GENERATED ANSWER:
 RETRIEVED SOURCE EVIDENCE:
 {evidence if evidence else "No usable source evidence was provided."}
 
+{document_coverage}
+
 Verify the factual claims in the generated answer.
-
-Important:
-The supplied evidence may contain only a subset of the document.
-
-Do not mark absence-of-information claims as SUPPORTED merely
-because the information is missing from the retrieved excerpts.
 
 Return only the requested structured verification result.
 """
 
-        # 5. Invoke structured LLM.
+        # 6. Invoke structured LLM.
         result = await self.structured_llm.ainvoke(
             [
                 ("system", self.SYSTEM_PROMPT),
@@ -237,4 +267,5 @@ Return only the requested structured verification result.
             ]
         )
 
+        # 7. Apply deterministic validation.
         return self._validate_result(result, sources)

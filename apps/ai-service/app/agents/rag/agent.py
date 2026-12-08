@@ -43,14 +43,18 @@ class RAGAgent:
             raise ValueError("Project ID cannot be empty.")
 
         # 1. Retrieve relevant project knowledge.
+        complete_document = False
+
         if document_reference:
-            # Inspect the complete selected document.
+            # Retrieve every indexed chunk from the selected document.
             retrieval_result = (
                 await self.retrieval_service.retrieve_all_document_chunks(
                     project_id=project_id.strip(),
                     document_reference=document_reference,
                 )
             )
+            complete_document = True
+
         else:
             # Preserve existing hybrid retrieval for normal questions.
             retrieval_result = await self.retrieval_service.retrieve(
@@ -58,7 +62,6 @@ class RAGAgent:
                 project_id=project_id.strip(),
                 limit=limit,
             )
-
         context = retrieval_result["context"]
 
         # 2. Handle cases where no relevant information was retrieved.
@@ -124,6 +127,7 @@ class RAGAgent:
                 answer=answer,
                 sources=sources,
                 chunks=valid_chunks,
+                complete_document=complete_document,
             )
 
             evidence_verification = verification_result.model_dump()
