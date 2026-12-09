@@ -18,3 +18,11 @@ async def jira_get_current_user() -> dict:
 async def jira_get_project(project_key: str | None = None) -> dict:
     """Get Jira project details by project key."""
     return await get_project(project_key)
+
+
+if __name__ == "__main__":
+    mcp.run(
+        transport="http",
+        host="127.0.0.1",
+        port=8001,
+    )
