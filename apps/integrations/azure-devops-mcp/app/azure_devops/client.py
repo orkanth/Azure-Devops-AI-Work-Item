@@ -1,5 +1,4 @@
 import base64
-from importlib.resources import path
 
 import httpx
 
@@ -12,10 +11,6 @@ class AzureDevOpsClient:
 
         credentials = f":{settings.pat.get_secret_value()}".encode()
         encoded_credentials = base64.b64encode(credentials).decode()
-
-        print("AZURE ORGANIZATION:", repr(settings.organization))
-        print("AZURE BASE URL:", repr(settings.base_url))
-        print("AZURE PROJECT:", repr(settings.project))
 
         self.client = httpx.AsyncClient(
             base_url=settings.base_url,
@@ -32,18 +27,12 @@ class AzureDevOpsClient:
         response.raise_for_status()
         return response.json()
 
-    async def close(self):
-        await self.client.aclose()
-
     async def post(
         self,
         path: str,
         json: dict,
         params: dict | None = None,
     ) -> dict:
-        print("AZURE REQUEST BASE:", repr(self.client.base_url))
-        print("AZURE REQUEST PATH:", repr(path))
-
         response = await self.client.post(
             path,
             json=json,
@@ -80,6 +69,7 @@ class AzureDevOpsClient:
         )
         response.raise_for_status()
 
-        return {
-            "status_code": response.status_code,
-        }
+        return {"status_code": response.status_code}
+
+    async def close(self):
+        await self.client.aclose()

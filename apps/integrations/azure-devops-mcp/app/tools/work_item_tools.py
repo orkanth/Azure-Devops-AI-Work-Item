@@ -462,6 +462,9 @@ async def get_work_item(work_item_id: int) -> dict:
                 "api-version": "7.1",
             },
         )
+        print("DEBUG: Azure client base URL:", client.client.base_url)
+        print("DEBUG: Azure returned URL:", result.get("url"))
+        print("DEBUG: Azure returned ID:", result.get("id"))
 
         # 3. Extract fields
         fields = result.get("fields", {})
@@ -942,7 +945,6 @@ async def find_work_item_ids_by_tag(
     work_item_type = work_item_type.strip()
 
     settings = get_azure_devops_settings()
-    project = quote(settings.project, safe="")
 
     escaped_tag = _escape_wiql(tag)
     escaped_type = _escape_wiql(work_item_type)
@@ -960,7 +962,7 @@ async def find_work_item_ids_by_tag(
 
     try:
         result = await client.post(
-            f"/{project}/_apis/wit/wiql",
+            f"{settings.base_url}/_apis/wit/wiql",
             json={"query": wiql},
             params={"api-version": "7.1"},
         )

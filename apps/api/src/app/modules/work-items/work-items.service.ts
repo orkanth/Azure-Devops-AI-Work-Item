@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import {
   AzureDevOpsService,
   AzureDevOpsWorkItem,
@@ -138,8 +138,19 @@ export class WorkItemsService {
     const priority: WorkItemResponse['priority'] =
       priorityMap[rawPriority] ?? 'Medium';
 
-    const organization = process.env.AZURE_DEVOPS_ORG ?? '';
-    const project = process.env.AZURE_DEVOPS_PROJECT ?? '';
+    const configuredOrg = process.env.AZURE_DEVOPS_ORG ?? '';
+
+    const organization = /^https?:\/\//i.test(configuredOrg)
+      ? new URL(configuredOrg).pathname.split('/').filter(Boolean)[0]
+      : configuredOrg.trim().replace(/\/+$/, '');
+
+    const project = process.env.AZURE_DEVOPS_PROJECT?.trim() ?? '';
+
+    if (!organization || !project) {
+      throw new InternalServerErrorException(
+        'Azure DevOps organization or project configuration is missing.',
+      );
+    }
 
     return {
       id: item.id,
@@ -252,10 +263,8 @@ export class WorkItemsService {
     const publishTag = `DevFlowPublish-${dto.publishId}`;
 
     // Check whether this proposal has already created an Epic.
-    const existingEpicIds = await this.azureDevOpsMcpAdapter.findWorkItemIdsByTag(
-      publishTag,
-      'Epic',
-    );
+    const existingEpicIds =
+      await this.azureDevOpsMcpAdapter.findWorkItemIdsByTag(publishTag, 'Epic');
 
     if (existingEpicIds.length > 0) {
       return {
@@ -289,10 +298,11 @@ export class WorkItemsService {
     ): Promise<number | null> => {
       try {
         // Check whether this exact hierarchy item already exists.
-        const existingIds = await this.azureDevOpsMcpAdapter.findWorkItemIdsByTag(
-          itemTag,
-          input.type,
-        );
+        const existingIds =
+          await this.azureDevOpsMcpAdapter.findWorkItemIdsByTag(
+            itemTag,
+            input.type,
+          );
 
         const existingId = existingIds[0];
 
@@ -481,7 +491,6 @@ export class WorkItemsService {
     return parent;
   }
 
- 
   async publishGenerated(dto: PublishGeneratedWorkItemsDto) {
     if (!dto.items.every((item) => item.type === dto.requested_type)) {
       throw new BadRequestException(

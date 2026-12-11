@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,7 +21,22 @@ class AzureDevOpsSettings(BaseSettings):
 
     @property
     def base_url(self) -> str:
-        return self.organization.rstrip("/")
+        configured_org = self.organization.strip().rstrip("/")
+
+        if configured_org.startswith(("http://", "https://")):
+            parsed = urlparse(configured_org)
+
+            if parsed.hostname != "dev.azure.com":
+                raise ValueError("Invalid Azure DevOps organization URL.")
+
+            organization = unquote(parsed.path.strip("/").split("/")[0])
+
+            if not organization:
+                raise ValueError("Azure DevOps organization is missing.")
+        else:
+            organization = unquote(configured_org)
+
+        return f"https://dev.azure.com/{organization}/{self.project}"
 
 
 @lru_cache
