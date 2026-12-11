@@ -21,6 +21,7 @@ import { PublishGeneratedWorkItemsDto } from './dto/publish-generated-work-items
 
 import { AzureDevOpsMcpAdapter } from '../azure-devops-mcp-adapter/azure-devops-mcp-adapter.service';
 import { AzureDevOpsMcpService } from '../azure-devops-mcp/azure-devops-mcp.service';
+import { BulkDeleteWorkItemsDto } from './dto/bulk-delete-work-items.dto';
 @Controller('work-items')
 export class WorkItemsController {
   constructor(
@@ -54,6 +55,10 @@ export class WorkItemsController {
   ) {
     return this.workItemsService.assign(id, dto.assignedTo);
   }
+  @Delete('bulk')
+  bulkDelete(@Body() dto: BulkDeleteWorkItemsDto) {
+    return this.workItemsService.bulkDelete(dto);
+  }
   @Delete(':id')
   delete(
     @Param('id', ParseIntPipe) id: number,
@@ -61,6 +66,7 @@ export class WorkItemsController {
   ) {
     return this.workItemsService.delete(id, dto);
   }
+
   @Post('publish')
   publish(@Body() dto: PublishEpicDto) {
     return this.workItemsService.publish(dto);

@@ -405,13 +405,11 @@ async def create_work_item(
         # --------------------------------------------------
         # 10. Create work item
         # --------------------------------------------------
-        project = quote(settings.project, safe="")
         encoded_type = quote(work_item_type, safe="")
 
-        result = await client.patch(
-            f"/{project}/_apis/wit/workitems/${encoded_type}",
-            json=patch_document,
-            params={"api-version": "7.1"},
+        states_response = await client.get(
+            f"/_apis/wit/workitemtypes/{encoded_type}/states",
+            params={"api-version": "7.1-preview.1"},
         )
 
         # --------------------------------------------------
@@ -601,11 +599,10 @@ async def update_work_item(
                 )
 
             # 5. Retrieve valid states for this work-item type.
-            project = quote(settings.project, safe="")
             encoded_type = quote(work_item_type, safe="")
 
             states_response = await client.get(
-                f"/{project}/_apis/wit/workitemtypes/" f"{encoded_type}/states",
+                f"/_apis/wit/workitemtypes/{encoded_type}/states",
                 params={"api-version": "7.1-preview.1"},
             )
 
@@ -724,12 +721,11 @@ async def update_work_item(
 async def _delete_work_item_from_azure(work_item_id: int) -> dict:
     """Internal helper to delete one Azure DevOps work item."""
 
-    settings = get_azure_devops_settings()
     client = AzureDevOpsClient()
 
     try:
         result = await client.delete(
-            f"/{settings.project}/_apis/wit/workitems/{work_item_id}",
+            f"/_apis/wit/workitems/{work_item_id}",
             params={"api-version": "7.1"},
         )
 

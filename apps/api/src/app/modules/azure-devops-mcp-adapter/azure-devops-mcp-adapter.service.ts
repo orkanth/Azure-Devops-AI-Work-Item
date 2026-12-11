@@ -1,10 +1,9 @@
-
 import {
   BadGatewayException,
+  BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
- 
 
 import {
   AzureDevOpsWorkItem,
@@ -18,23 +17,45 @@ export interface AzureDevOpsUser {
   displayName: string;
   email: string;
 }
-
+export interface UpdateAzureDevOpsWorkItemInput {
+  title?: string;
+  description?: string;
+  acceptanceCriteria?: string;
+  state?: string;
+  assignedTo?: string;
+  priority?: number;
+}
+export interface BulkDeleteAzureDevOpsWorkItemsResult {
+  success: boolean;
+  operation: 'bulk_delete';
+  requested_count: number;
+  deleted_count: number;
+  failed_count: number;
+  results: Array<{
+    work_item_id: number;
+    success: boolean;
+    status_code?: number | null;
+    error?: string;
+  }>;
+}
 @Injectable()
 export class AzureDevOpsMcpAdapter {
-  constructor(
-    private readonly mcpService: AzureDevOpsMcpService,
-  ) {}
+  constructor(private readonly mcpService: AzureDevOpsMcpService) {}
 
   private asRecord(value: unknown): JsonRecord | undefined {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
-      ? value as JsonRecord
+      ? (value as JsonRecord)
       : undefined;
   }
 
   private throwIfFailed(result: JsonRecord): void {
     if (result.success === false || result.status === 'error') {
       throw new BadGatewayException(
-        String(result.message ?? result.error ?? 'Azure DevOps MCP operation failed.'),
+        String(
+          result.message ??
+            result.error ??
+            'Azure DevOps MCP operation failed.',
+        ),
       );
     }
   }
@@ -55,11 +76,7 @@ export class AzureDevOpsMcpAdapter {
     const raw = this.asRecord(response.work_item) ?? response;
     const fields = this.asRecord(raw.fields);
 
-    if (
-      typeof raw.id !== 'number' ||
-      typeof raw.url !== 'string' ||
-      !fields
-    ) {
+    if (typeof raw.id !== 'number' || typeof raw.url !== 'string' || !fields) {
       throw new BadGatewayException(
         'Azure DevOps MCP returned an incomplete work item.',
       );
@@ -70,15 +87,12 @@ export class AzureDevOpsMcpAdapter {
       url: raw.url,
       fields,
       relations: Array.isArray(raw.relations)
-        ? raw.relations as AzureDevOpsWorkItem['relations']
+        ? (raw.relations as AzureDevOpsWorkItem['relations'])
         : [],
     };
   }
 
-  private extractArray(
-    result: unknown,
-    keys: string[],
-  ): unknown[] {
+  private extractArray(result: unknown, keys: string[]): unknown[] {
     if (Array.isArray(result)) {
       return result;
     }
@@ -131,15 +145,11 @@ export class AzureDevOpsMcpAdapter {
       })
       .filter(
         (id): id is number =>
-          typeof id === 'number' &&
-          Number.isInteger(id) &&
-          id > 0,
+          typeof id === 'number' && Number.isInteger(id) && id > 0,
       );
   }
 
-  async findWorkItemsByTitle(
-    title: string,
-  ): Promise<AzureDevOpsWorkItem[]> {
+  async findWorkItemsByTitle(title: string): Promise<AzureDevOpsWorkItem[]> {
     const result = await this.mcpService.callTool<unknown>(
       'azure_find_work_items_by_title',
       { title },
@@ -154,9 +164,7 @@ export class AzureDevOpsMcpAdapter {
     return values.map((item) => this.toWorkItem(item));
   }
 
-  async getWorkItemById(
-    id: number,
-  ): Promise<AzureDevOpsWorkItem | null> {
+  async getWorkItemById(id: number): Promise<AzureDevOpsWorkItem | null> {
     try {
       const result = await this.mcpService.callTool<unknown>(
         'azure_get_work_item',
@@ -179,10 +187,7 @@ export class AzureDevOpsMcpAdapter {
 
       return this.toWorkItem(response);
     } catch (error) {
-      if (
-        error instanceof Error &&
-        /404|not found/i.test(error.message)
-      ) {
+      if (error instanceof Error && /404|not found/i.test(error.message)) {
         return null;
       }
 
@@ -190,19 +195,13 @@ export class AzureDevOpsMcpAdapter {
     }
   }
 
-  async searchUsers(
-    query: string,
-  ): Promise<AzureDevOpsUser[]> {
+  async searchUsers(query: string): Promise<AzureDevOpsUser[]> {
     const result = await this.mcpService.callTool<unknown>(
       'azure_search_users',
       { query },
     );
 
-    const values = this.extractArray(result, [
-      'users',
-      'items',
-      'matches',
-    ]);
+    const values = this.extractArray(result, ['users', 'items', 'matches']);
 
     return values.map((value) => {
       const user = this.asRecord(value);
@@ -213,15 +212,11 @@ export class AzureDevOpsMcpAdapter {
         );
       }
 
-      const displayName =
-        user.displayName ?? user.display_name ?? user.name;
+      const displayName = user.displayName ?? user.display_name ?? user.name;
 
       const email = user.email ?? user.mailAddress ?? user.principalName;
 
-      if (
-        typeof displayName !== 'string' ||
-        typeof email !== 'string'
-      ) {
+      if (typeof displayName !== 'string' || typeof email !== 'string') {
         throw new BadGatewayException(
           'Azure DevOps MCP returned a user without a display name or email.',
         );
@@ -263,4 +258,134 @@ export class AzureDevOpsMcpAdapter {
 
     return this.toWorkItem(response);
   }
+
+  async updateWorkItem(
+    id: number,
+    input: UpdateAzureDevOpsWorkItemInput,
+  ): Promise<AzureDevOpsWorkItem> {
+    const result = await this.mcpService.callTool<unknown>(
+      'azure_update_work_item',
+      {
+        work_item_id: id,
+        title: input.title,
+        description: input.description,
+        acceptance_criteria: input.acceptanceCriteria,
+        state: input.state,
+        assigned_to: input.assignedTo,
+        priority: input.priority,
+      },
+    );
+
+    const response = this.asRecord(result);
+
+    if (!response) {
+      throw new BadGatewayException(
+        'Invalid update response from Azure DevOps MCP.',
+      );
+    }
+
+    this.throwIfFailed(response);
+
+    return this.toWorkItem(response);
+  }
+
+  async deleteWorkItem(id: number, confirm: boolean): Promise<void> {
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new BadRequestException('Invalid work item ID.');
+    }
+
+    if (confirm !== true) {
+      throw new BadRequestException(
+        'Deletion requires explicit human confirmation.',
+      );
+    }
+
+    const result = await this.mcpService.callTool<unknown>(
+      'azure_delete_work_item',
+      {
+        work_item_id: id,
+        confirm: true,
+      },
+    );
+
+    const response = this.asRecord(result);
+
+    if (!response) {
+      throw new BadGatewayException(
+        'Invalid delete response from Azure DevOps MCP.',
+      );
+    }
+
+    this.throwIfFailed(response);
+
+    if (response.success !== true || response.deleted_count !== 1) {
+      throw new BadGatewayException(
+        'Azure DevOps MCP did not confirm successful deletion.',
+      );
+    }
+  }
+
+  async bulkDeleteWorkItems(
+  ids: number[],
+  confirm: boolean,
+): Promise<BulkDeleteAzureDevOpsWorkItemsResult> {
+  if (!Array.isArray(ids) || ids.length === 0) {
+    throw new BadRequestException(
+      'At least one work item ID is required.',
+    );
+  }
+
+  if (
+    ids.some(
+      (id) => !Number.isInteger(id) || id <= 0,
+    )
+  ) {
+    throw new BadRequestException(
+      'Every work item ID must be a positive integer.',
+    );
+  }
+
+  if (new Set(ids).size !== ids.length) {
+    throw new BadRequestException(
+      'Duplicate work item IDs are not allowed.',
+    );
+  }
+
+  if (confirm !== true) {
+    throw new BadRequestException(
+      'Bulk deletion requires explicit human confirmation.',
+    );
+  }
+
+  const result = await this.mcpService.callTool<unknown>(
+    'azure_bulk_delete_work_items',
+    {
+      work_item_ids: ids,
+      confirm: true,
+    },
+  );
+
+  const response = this.asRecord(result);
+
+  if (!response) {
+    throw new BadGatewayException(
+      'Invalid bulk-delete response from Azure DevOps MCP.',
+    );
+  }
+
+  if (
+    response.operation !== 'bulk_delete' ||
+    typeof response.success !== 'boolean' ||
+    typeof response.requested_count !== 'number' ||
+    typeof response.deleted_count !== 'number' ||
+    typeof response.failed_count !== 'number' ||
+    !Array.isArray(response.results)
+  ) {
+    throw new BadGatewayException(
+      'Azure DevOps MCP returned an incomplete bulk-delete response.',
+    );
+  }
+
+  return response as unknown as BulkDeleteAzureDevOpsWorkItemsResult;
+}
 }

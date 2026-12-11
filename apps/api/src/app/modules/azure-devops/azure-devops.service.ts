@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UpdateWorkItemDto } from '../work-items/dto/update-work-item.dto';
-
+import { AzureDevOpsMcpAdapter } from '../azure-devops-mcp-adapter/azure-devops-mcp-adapter.service';
 export interface AzureDevOpsWorkItemsQuery {
   page: number;
   pageSize: number;
@@ -91,7 +91,10 @@ export interface AzureDevOpsWorkItemsPage {
 @Injectable()
 export class AzureDevOpsService {
   private readonly logger = new Logger(AzureDevOpsService.name);
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly azureDevOpsMcpAdapter: AzureDevOpsMcpAdapter,
+  ) {}
 
   private escapeWiqlValue(value: string): string {
     return value.replace(/'/g, "''");
@@ -115,7 +118,6 @@ export class AzureDevOpsService {
       `https://dev.azure.com/${encodeURIComponent(organization)}` +
       `/${encodeURIComponent(project)}`;
 
-     
     const headers = {
       Authorization: `Basic ${Buffer.from(`:${token}`).toString('base64')}`,
       Accept: 'application/json',
@@ -225,7 +227,7 @@ export class AzureDevOpsService {
     });
 
     const itemsUrl = `${baseUrl}/_apis/wit/workitems?${itemParams.toString()}`;
-     
+
     const response = await this.requestJson<WorkItemsResponse>(
       itemsUrl,
       headers,
@@ -538,100 +540,38 @@ export class AzureDevOpsService {
     id: number,
     input: UpdateWorkItemDto,
   ): Promise<AzureDevOpsWorkItem> {
-    const organization = this.getOrganizationName();
-    const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
-    const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
-
-    const apiVersion =
-      this.config.get<string>('AZURE_DEVOPS_API_VERSION') || '7.1';
-
-    const patch: Array<{
-      op: 'add';
-      path: string;
-      value: unknown;
-    }> = [];
-
-    if (input.title !== undefined) {
-      patch.push({
-        op: 'add',
-        path: '/fields/System.Title',
-        value: input.title.trim(),
-      });
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new BadRequestException('Invalid work item ID.');
     }
 
-    if (input.acceptanceCriteria !== undefined) {
-      patch.push({
-        op: 'add',
-        path: '/fields/Microsoft.VSTS.Common.AcceptanceCriteria',
-        value: input.acceptanceCriteria,
-      });
-    }
+    const priorityMap = {
+      Critical: 1,
+      High: 2,
+      Medium: 3,
+      Low: 4,
+    } as const;
 
-    if (input.description !== undefined) {
-      patch.push({
-        op: 'add',
-        path: '/fields/System.Description',
-        value: input.description,
-      });
-    }
+    const hasUpdates = [
+      input.title,
+      input.description,
+      input.acceptanceCriteria,
+      input.state,
+      input.assignedTo,
+      input.priority,
+    ].some((value) => value !== undefined);
 
-    if (input.state !== undefined) {
-      patch.push({
-        op: 'add',
-        path: '/fields/System.State',
-        value: input.state,
-      });
-    }
-
-    if (input.assignedTo !== undefined) {
-      patch.push({
-        op: 'add',
-        path: '/fields/System.AssignedTo',
-        value: input.assignedTo,
-      });
-    }
-
-    if (input.priority !== undefined) {
-      const priorityMap: Record<
-        'Critical' | 'High' | 'Medium' | 'Low',
-        number
-      > = {
-        Critical: 1,
-        High: 2,
-        Medium: 3,
-        Low: 4,
-      };
-      patch.push({
-        op: 'add',
-        path: '/fields/Microsoft.VSTS.Common.Priority',
-        value: priorityMap[input.priority],
-      });
-    }
-
-    if (patch.length === 0) {
+    if (!hasUpdates) {
       throw new BadRequestException('No fields provided for update.');
     }
 
-    const baseUrl =
-      `https://dev.azure.com/${encodeURIComponent(organization)}` +
-      `/${encodeURIComponent(project)}`;
-
-    const params = new URLSearchParams({
-      'api-version': apiVersion,
-      $expand: 'relations',
-    });
-
-    const url = `${baseUrl}/_apis/wit/workitems/${id}?${params.toString()}`;
-
-    const headers = {
-      Authorization: `Basic ${Buffer.from(`:${token}`).toString('base64')}`,
-      Accept: 'application/json',
-      'Content-Type': 'application/json-patch+json',
-    };
-
-    return this.requestJson<AzureDevOpsWorkItem>(url, headers, {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
+    return this.azureDevOpsMcpAdapter.updateWorkItem(id, {
+      title: input.title?.trim(),
+      description: input.description,
+      acceptanceCriteria: input.acceptanceCriteria,
+      state: input.state,
+      assignedTo: input.assignedTo,
+      priority:
+        input.priority !== undefined ? priorityMap[input.priority] : undefined,
     });
   }
 
@@ -663,32 +603,48 @@ export class AzureDevOpsService {
     return value.replace(/'/g, "''");
   }
 
-  async deleteWorkItem(id: number): Promise<void> {
-    const organization = this.getOrganizationName();
-    const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
-    const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
+  async deleteWorkItem(id: number, confirm = false): Promise<void> {
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new BadRequestException('Invalid work item ID.');
+    }
 
-    const apiVersion =
-      this.config.get<string>('AZURE_DEVOPS_API_VERSION') || '7.1';
+    if (confirm !== true) {
+      throw new BadRequestException(
+        'Deletion requires explicit human confirmation.',
+      );
+    }
 
-    const baseUrl =
-      `https://dev.azure.com/${encodeURIComponent(organization)}` +
-      `/${encodeURIComponent(project)}`;
-
-    const params = new URLSearchParams({
-      'api-version': apiVersion,
-    });
-
-    const url = `${baseUrl}/_apis/wit/workitems/${id}?${params.toString()}`;
-
-    const headers = {
-      Authorization: `Basic ${Buffer.from(`:${token}`).toString('base64')}`,
-      Accept: 'application/json',
-    };
-
-    await this.requestJson<void>(url, headers, { method: 'DELETE' });
+    await this.azureDevOpsMcpAdapter.deleteWorkItem(id, confirm);
   }
 
+  async bulkDeleteWorkItems(
+    ids: number[],
+    confirm = false,
+  ): Promise<
+    Awaited<ReturnType<AzureDevOpsMcpAdapter['bulkDeleteWorkItems']>>
+  > {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      throw new BadRequestException('At least one work item ID is required.');
+    }
+
+    if (ids.some((id) => !Number.isInteger(id) || id <= 0)) {
+      throw new BadRequestException(
+        'Every work item ID must be a positive integer.',
+      );
+    }
+
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException('Duplicate work item IDs are not allowed.');
+    }
+
+    if (confirm !== true) {
+      throw new BadRequestException(
+        'Bulk deletion requires explicit human confirmation.',
+      );
+    }
+
+    return this.azureDevOpsMcpAdapter.bulkDeleteWorkItems(ids, confirm);
+  }
   async findWorkItemIdsByTag(
     tag: string,
     workItemType = 'Epic',

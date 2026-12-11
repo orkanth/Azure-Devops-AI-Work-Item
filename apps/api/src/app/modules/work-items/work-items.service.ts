@@ -1,5 +1,9 @@
 import { createHash } from 'crypto';
-import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import {
   AzureDevOpsService,
   AzureDevOpsWorkItem,
@@ -16,6 +20,7 @@ import {
   PublishGeneratedWorkItemsDto,
 } from './dto/publish-generated-work-items.dto';
 import { AzureDevOpsMcpAdapter } from '../azure-devops-mcp-adapter/azure-devops-mcp-adapter.service';
+import { BulkDeleteWorkItemsDto } from './dto/bulk-delete-work-items.dto';
 export interface WorkItemResponse {
   id: number;
   title: string;
@@ -250,13 +255,26 @@ export class WorkItemsService {
       throw new BadRequestException('Explicit confirmation is required.');
     }
 
-    await this.azureDevOpsService.deleteWorkItem(id);
+    await this.azureDevOpsService.deleteWorkItem(id, dto.confirm);
 
     return {
       id,
       deleted: true,
       message: `Work item #${id} moved to Azure DevOps Recycle Bin.`,
     };
+  }
+
+  async bulkDelete(dto: BulkDeleteWorkItemsDto) {
+    if (dto.confirm !== true) {
+      throw new BadRequestException(
+        'Explicit confirmation is required for all work items.',
+      );
+    }
+
+    return this.azureDevOpsService.bulkDeleteWorkItems(
+      dto.workItemIds,
+      dto.confirm,
+    );
   }
 
   async publish(dto: PublishEpicDto) {
