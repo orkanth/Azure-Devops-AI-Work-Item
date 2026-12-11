@@ -348,7 +348,7 @@ export class OverviewPageComponent implements OnInit {
   }
 
   getAzureBoardsUrl(workItemId: number): string {
-    return `https://dev.azure.com/Koundeep/${environment.projectId}/_workitems/edit/${workItemId}`;
+    return `${environment.azureDevOpsOrgUrl}/${environment.projectId}/_workitems/edit/${workItemId}`;
   }
   openSourceDocument(source: ChatSource): void {
     this.apiService.getDocumentContent(source.document_id).subscribe({

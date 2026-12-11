@@ -15,7 +15,7 @@ import {
   GeneratedWorkItemDto,
   PublishGeneratedWorkItemsDto,
 } from './dto/publish-generated-work-items.dto';
-
+import { AzureDevOpsMcpAdapter } from '../azure-devops-mcp-adapter/azure-devops-mcp-adapter.service';
 export interface WorkItemResponse {
   id: number;
   title: string;
@@ -49,7 +49,10 @@ export class WorkItemsService {
     Bug: ['Epic', 'Feature', 'User Story'],
   };
 
-  constructor(private readonly azureDevOpsService: AzureDevOpsService) {}
+  constructor(
+    private readonly azureDevOpsService: AzureDevOpsService,
+    private readonly azureDevOpsMcpAdapter: AzureDevOpsMcpAdapter,
+  ) {}
 
   async findAll(filters: WorkItemFilters = {}) {
     const [result, displayNames] = await Promise.all([
@@ -249,7 +252,7 @@ export class WorkItemsService {
     const publishTag = `DevFlowPublish-${dto.publishId}`;
 
     // Check whether this proposal has already created an Epic.
-    const existingEpicIds = await this.azureDevOpsService.findWorkItemIdsByTag(
+    const existingEpicIds = await this.azureDevOpsMcpAdapter.findWorkItemIdsByTag(
       publishTag,
       'Epic',
     );
@@ -286,7 +289,7 @@ export class WorkItemsService {
     ): Promise<number | null> => {
       try {
         // Check whether this exact hierarchy item already exists.
-        const existingIds = await this.azureDevOpsService.findWorkItemIdsByTag(
+        const existingIds = await this.azureDevOpsMcpAdapter.findWorkItemIdsByTag(
           itemTag,
           input.type,
         );
@@ -296,7 +299,7 @@ export class WorkItemsService {
         if (existingId !== undefined) {
           return existingId;
         }
-        const item = await this.azureDevOpsService.createWorkItem({
+        const item = await this.azureDevOpsMcpAdapter.createWorkItem({
           ...input,
           tags: itemTag,
         });
@@ -449,10 +452,10 @@ export class WorkItemsService {
         throw new BadRequestException('Invalid parent work item ID.');
       }
 
-      const item = await this.azureDevOpsService.getWorkItemById(id);
+      const item = await this.azureDevOpsMcpAdapter.getWorkItemById(id);
       matches = item ? [item] : [];
     } else {
-      matches = await this.azureDevOpsService.findWorkItemsByTitle(value);
+      matches = await this.azureDevOpsMcpAdapter.findWorkItemsByTitle(value);
     }
 
     if (matches.length === 0) {
@@ -478,6 +481,7 @@ export class WorkItemsService {
     return parent;
   }
 
+ 
   async publishGenerated(dto: PublishGeneratedWorkItemsDto) {
     if (!dto.items.every((item) => item.type === dto.requested_type)) {
       throw new BadRequestException(
@@ -542,7 +546,7 @@ export class WorkItemsService {
         // Check using a stable identity that survives new publishing requests.
         const identityTag = this.getGeneratedIdentityTag(item, parentIdentity);
 
-        let existingIds = await this.azureDevOpsService.findWorkItemIdsByTag(
+        let existingIds = await this.azureDevOpsMcpAdapter.findWorkItemIdsByTag(
           identityTag,
           item.type,
         );
@@ -550,7 +554,7 @@ export class WorkItemsService {
         // Compatibility fallback for work items created before identity tags existed.
         if (existingIds.length === 0) {
           const titleMatches =
-            await this.azureDevOpsService.findWorkItemsByTitle(item.title);
+            await this.azureDevOpsMcpAdapter.findWorkItemsByTitle(item.title);
 
           const matchingItems = titleMatches.filter((candidate) => {
             const candidateType = String(
@@ -571,7 +575,7 @@ export class WorkItemsService {
 
         if (existingId !== undefined) {
           const existingItem =
-            await this.azureDevOpsService.getWorkItemById(existingId);
+            await this.azureDevOpsMcpAdapter.getWorkItemById(existingId);
 
           if (!existingItem) {
             throw new NotFoundException(
@@ -630,7 +634,7 @@ export class WorkItemsService {
         );
 
         // Create the current work item.
-        const createdItem = await this.azureDevOpsService.createWorkItem({
+        const createdItem = await this.azureDevOpsMcpAdapter.createWorkItem({
           type: item.type,
           title: item.title,
           description: item.description,
@@ -720,7 +724,7 @@ export class WorkItemsService {
 
     const searchTerm = requestedAssignee.trim().toLowerCase();
     const matches =
-      await this.azureDevOpsService.searchUsers(requestedAssignee);
+      await this.azureDevOpsMcpAdapter.searchUsers(requestedAssignee);
 
     const exactMatches = matches.filter(
       (user) =>

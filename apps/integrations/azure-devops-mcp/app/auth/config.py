@@ -20,7 +20,7 @@ class AzureDevOpsSettings(BaseSettings):
 
     @property
     def base_url(self) -> str:
-        return f"https://dev.azure.com/{self.organization}"
+        return self.organization.rstrip("/")
 
 
 @lru_cache

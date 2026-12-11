@@ -31,6 +31,7 @@
     "@angular/forms": "20.3.34",
     "@angular/platform-browser": "20.3.34",
     "@angular/router": "20.3.34",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@nestjs/common": "^11.1.0",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.1.0",
@@ -49,6 +50,7 @@
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
     "typeorm": "^0.3.31",
+    "zod": "^4.6.7",
     "zone.js": "~0.15.1"
   },
   "devDependencies": {

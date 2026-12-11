@@ -104,7 +104,7 @@ export class AzureDevOpsService {
     this.validateFilterValue(filters.state, 'State');
     this.validateFilterValue(filters.assignedTo, 'Assigned to');
 
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
@@ -115,6 +115,7 @@ export class AzureDevOpsService {
       `https://dev.azure.com/${encodeURIComponent(organization)}` +
       `/${encodeURIComponent(project)}`;
 
+     
     const headers = {
       Authorization: `Basic ${Buffer.from(`:${token}`).toString('base64')}`,
       Accept: 'application/json',
@@ -224,7 +225,7 @@ export class AzureDevOpsService {
     });
 
     const itemsUrl = `${baseUrl}/_apis/wit/workitems?${itemParams.toString()}`;
-
+     
     const response = await this.requestJson<WorkItemsResponse>(
       itemsUrl,
       headers,
@@ -259,6 +260,31 @@ export class AzureDevOpsService {
     return value;
   }
 
+  private getOrganizationName(): string {
+    const configured = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+
+    if (/^https?:\/\//i.test(configured)) {
+      const url = new URL(configured);
+
+      if (url.hostname !== 'dev.azure.com') {
+        throw new InternalServerErrorException(
+          'Invalid Azure DevOps organization URL.',
+        );
+      }
+
+      const organization = url.pathname.split('/').filter(Boolean)[0];
+
+      if (!organization) {
+        throw new InternalServerErrorException(
+          'Azure DevOps organization is missing.',
+        );
+      }
+
+      return decodeURIComponent(organization);
+    }
+
+    return configured.replace(/\/+$/, '');
+  }
   private async requestJson<T>(
     url: string,
     headers: Record<string, string>,
@@ -400,7 +426,7 @@ export class AzureDevOpsService {
   async createWorkItem(
     input: CreateAzureDevOpsWorkItemInput,
   ): Promise<AzureDevOpsWorkItem> {
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
@@ -512,7 +538,7 @@ export class AzureDevOpsService {
     id: number,
     input: UpdateWorkItemDto,
   ): Promise<AzureDevOpsWorkItem> {
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
@@ -638,7 +664,7 @@ export class AzureDevOpsService {
   }
 
   async deleteWorkItem(id: number): Promise<void> {
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
@@ -667,7 +693,7 @@ export class AzureDevOpsService {
     tag: string,
     workItemType = 'Epic',
   ): Promise<number[]> {
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
@@ -711,7 +737,7 @@ export class AzureDevOpsService {
   }
 
   private async getGraphUsers(): Promise<AzureDevOpsGraphUser[]> {
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
     const url = new URL(
@@ -770,7 +796,7 @@ export class AzureDevOpsService {
       throw new BadRequestException('Invalid work item ID.');
     }
 
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
@@ -815,7 +841,7 @@ export class AzureDevOpsService {
   }
 
   async getWorkItemTypeStates(workItemType: string): Promise<string[]> {
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
@@ -856,7 +882,7 @@ export class AzureDevOpsService {
       throw new BadRequestException('Parent title cannot be empty.');
     }
 
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
 
@@ -913,7 +939,7 @@ export class AzureDevOpsService {
     newItems: number;
     completed: number;
   }> {
-    const organization = this.getRequiredConfig('AZURE_DEVOPS_ORG');
+    const organization = this.getOrganizationName();
     const project = this.getRequiredConfig('AZURE_DEVOPS_PROJECT');
     const token = this.getRequiredConfig('AZURE_DEVOPS_PAT');
     this.logger.log(

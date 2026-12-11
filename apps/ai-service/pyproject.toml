@@ -15,6 +15,7 @@ dependencies = [
     "python-docx>=1.2.0",
     "python-multipart>=0.0.33",
     "uvicorn[standard]>=0.54.0",
+    "langchain-mcp-adapters",
 ]
 
 [dependency-groups]
