@@ -68,6 +68,7 @@
     <!-- Publishing Results -->
     @if (response.publishing_result; as publishing) {
       <div class="publishing-results">
+        @if (publishing.summary || publishing.created?.length || publishing.reused?.length || publishing.failed?.length) {
         <div class="results-header">
           <div>
             <h3>Azure DevOps Publishing Results</h3>
@@ -79,26 +80,30 @@
             created
           </span>
         </div>
-
+      }
         <div class="publishing-summary">
+          @if (publishing.summary?.created || publishing.created?.length) {
           <div class="publishing-stat">
             <strong>{{
               publishing.summary?.created ?? publishing.created?.length ?? 0
             }}</strong>
             <span>Created</span>
           </div>
-
+        }
+         @if (publishing.summary?.reused || publishing.reused?.length) {
           <div class="publishing-stat">
             <strong>{{
               publishing.summary?.reused ?? publishing.reused?.length ?? 0
             }}</strong>
             <span>Reused</span>
           </div>
-
+        }
+           @if (publishing.summary?.failed || publishing.failed?.length) {
           <div class="publishing-stat">
             <strong>{{ publishing.summary?.failed ?? 0 }}</strong>
             <span>Failed</span>
           </div>
+        }
         </div>
 
         @if (publishing.created?.length) {
@@ -172,9 +177,9 @@
             </div>
 
             <h4>{{ item.title }}</h4>
-            <p *ngIf="item?.acceptanceCriteria">
-              {{ item?.acceptanceCriteria }}
-            </p>
+            @if (item.acceptanceCriteria) {
+              <p>{{ item.acceptanceCriteria }}</p>
+            }
             @if (getPublishedWorkItem(item); as published) {
               <div class="work-item-footer">
                 <div class="work-item-footer">
