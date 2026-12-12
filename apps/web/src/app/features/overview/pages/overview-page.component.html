@@ -48,7 +48,13 @@
       <div class="response-summary-content">
         <div class="response-heading">
           <strong>DevFlow AI</strong>
-          <span class="response-status">Completed</span>
+          <span class="response-status">
+            @if (response.publishing_result?.summary?.failed) {
+              Completed with issues
+            } @else {
+              Completed
+            }
+          </span>
         </div>
 
         <div
@@ -59,7 +65,83 @@
         ></div>
       </div>
     </div>
+    <!-- Publishing Results -->
+    @if (response.publishing_result; as publishing) {
+      <div class="publishing-results">
+        <div class="results-header">
+          <div>
+            <h3>Azure DevOps Publishing Results</h3>
+            <p>Work items processed successfully.</p>
+          </div>
 
+          <span class="results-count">
+            {{ publishing.summary?.created ?? publishing.created?.length ?? 0 }}
+            created
+          </span>
+        </div>
+
+        <div class="publishing-summary">
+          <div class="publishing-stat">
+            <strong>{{
+              publishing.summary?.created ?? publishing.created?.length ?? 0
+            }}</strong>
+            <span>Created</span>
+          </div>
+
+          <div class="publishing-stat">
+            <strong>{{
+              publishing.summary?.reused ?? publishing.reused?.length ?? 0
+            }}</strong>
+            <span>Reused</span>
+          </div>
+
+          <div class="publishing-stat">
+            <strong>{{ publishing.summary?.failed ?? 0 }}</strong>
+            <span>Failed</span>
+          </div>
+        </div>
+
+        @if (publishing.created?.length) {
+          <h4>Created work items</h4>
+
+          <div class="work-item-grid">
+            @for (item of publishing.created; track item.id) {
+              <article class="work-item-card">
+                <div class="work-item-top">
+                  <span class="type-label">{{ item.type }}</span>
+                  <span class="work-item-id">#{{ item.id }}</span>
+                </div>
+
+                <h4>{{ item.title }}</h4>
+
+                @if (item.url) {
+                  <div class="work-item-footer">
+                    <a
+                      [href]="getAzureBoardsUrl(item.id)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open in Azure DevOps ↗
+                    </a>
+                  </div>
+                }
+              </article>
+            }
+          </div>
+        }
+
+        @if (publishing.reused?.length) {
+          <h4>Reused work items</h4>
+
+          @for (item of publishing.reused; track item.id) {
+            <div class="work-item-card">
+              <strong>#{{ item.id }} - {{ item.title }}</strong>
+              <span>{{ item.type }}</span>
+            </div>
+          }
+        }
+      </div>
+    }
     <!-- Generated work items -->
     @if (response.proposal?.items?.length) {
       <div class="results-header">
@@ -90,10 +172,12 @@
             </div>
 
             <h4>{{ item.title }}</h4>
-            <p *ngIf="item?.acceptanceCriteria">{{ item?.acceptanceCriteria }}</p>
+            <p *ngIf="item?.acceptanceCriteria">
+              {{ item?.acceptanceCriteria }}
+            </p>
             @if (getPublishedWorkItem(item); as published) {
               <div class="work-item-footer">
-                @if (published.url) {
+                <div class="work-item-footer">
                   <a
                     [href]="getAzureBoardsUrl(published.id)"
                     target="_blank"
@@ -102,11 +186,7 @@
                     Open in Azure DevOps
                     <i class="pi pi-external-link"></i>
                   </a>
-                } @else {
-                  <span class="work-item-id">
-                    Published #{{ published.id }}
-                  </span>
-                }
+                </div>
               </div>
             }
           </article>
@@ -147,16 +227,15 @@
             </div>
 
             <h4>{{ item.title }}</h4>
-            <h4>{{ item.acceptanceCriteria }}</h4>
-            <p *ngIf="item?.acceptanceCriteria">{{ item?.acceptanceCriteria }}</p>
+            @if (item.acceptanceCriteria) {
+              <p>{{ item.acceptanceCriteria }}</p>
+            }
             <div class="work-item-meta">
               <span class="type-label">{{ item.type }}</span>
               <span class="meta-separator">·</span>
               <span>{{ item.assignedTo || 'Unassigned' }}</span>
               <span class="meta-separator">·</span>
               <span>{{ item.priority }}</span>
-
-              
             </div>
 
             @if (item.url) {
@@ -183,8 +262,6 @@
         </div>
       }
     }
-
- 
   </section>
 }
 

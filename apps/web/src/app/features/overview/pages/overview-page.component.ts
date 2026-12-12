@@ -124,6 +124,9 @@ export class OverviewPageComponent implements OnInit {
         }),
       );
 
+      console.log('[Chat] Full response:', response);
+      console.log('[Chat] Agent response:', response.agent_response);
+      console.log('[Chat] Publishing result:', response.publishing_result);
       this.chatResponse.set(response);
       this.conversationId = response.conversation_id;
 
@@ -133,17 +136,7 @@ export class OverviewPageComponent implements OnInit {
         this.promptText = '';
 
         // Successful work-item creation/publishing
-        const isPublished =
-          response.intent === 'generation' &&
-          response.publishing_result?.success === true;
-
-        // Successful work-item deletion
-        const isDeleted =
-          response.intent === 'work_items' &&
-          response.work_item_intent === 'delete' &&
-          response.tool_results?.some((result: any) => result.deleted === true);
-
-        if (isPublished || isDeleted) {
+        if (response.publishing_result != null) {
           await this.refreshWorkItems();
         }
       }
@@ -160,9 +153,24 @@ export class OverviewPageComponent implements OnInit {
 
   private async refreshWorkItems(): Promise<void> {
     try {
-      await this.workItemStore.refresh();
+      console.log('[WorkItems] Refresh started');
+
+      await Promise.all([
+        this.workItemStore.refresh(),
+        this.loadDashboardSummary(),
+      ]);
+
+      console.log('[WorkItems] Refresh completed');
+      console.log(
+        '[WorkItems] Current items:',
+        this.workItemStore.items().length,
+      );
+      console.log(
+        '[WorkItems] Latest items:',
+        this.workItemStore.items().slice(0, 5),
+      );
     } catch (error) {
-      console.error('Work items changed, but the list refresh failed:', error);
+      console.error('[WorkItems] List refresh failed:', error);
     }
   }
 
@@ -206,6 +214,9 @@ export class OverviewPageComponent implements OnInit {
           priority: proposal.newItem.priority ?? 'Medium',
           parentId: proposal.newItem.parentId,
         });
+
+        await this.refreshWorkItems();
+
         this.finishAction(
           `Created demo ${created.type} #${created.id}: ${created.title}`,
         );
@@ -218,6 +229,7 @@ export class OverviewPageComponent implements OnInit {
         if (!this.deleteAcknowledged) return;
         const { id, title } = proposal.target;
         await this.workItemStore.delete(id);
+        await this.refreshWorkItems();
         this.finishAction(
           `Deleted demo work item #${id}: ${title}. Child items were kept and detached from the deleted parent`,
         );
@@ -228,6 +240,7 @@ export class OverviewPageComponent implements OnInit {
         await this.workItemStore.update(proposal.target.id, {
           assignedTo: proposal.assignee,
         });
+        await this.refreshWorkItems();
         this.finishAction(
           `Assigned demo work item #${proposal.target.id} to ${proposal.assignee}`,
         );
@@ -236,6 +249,7 @@ export class OverviewPageComponent implements OnInit {
 
       if (proposal.kind === 'update' && proposal.changes) {
         await this.workItemStore.update(proposal.target.id, proposal.changes);
+        await this.refreshWorkItems();
         this.finishAction(`Updated demo work item #${proposal.target.id}`);
       }
     } catch {
@@ -311,7 +325,7 @@ export class OverviewPageComponent implements OnInit {
 
       // Refresh actual Azure DevOps work items.
       try {
-        await this.workItemStore.refresh();
+        await this.refreshWorkItems();
 
         this.generationSuccess.set(
           'Work items successfully created in Azure DevOps!',
@@ -339,11 +353,17 @@ export class OverviewPageComponent implements OnInit {
   }
 
   getPublishedWorkItem(item: GeneratedWorkItem): PublishedWorkItem | undefined {
-    const createdItems = this.chatResponse()?.publishing_result?.created ?? [];
+    const publishing = this.chatResponse()?.publishing_result;
 
-    return createdItems.find(
+    const publishedItems = [
+      ...(publishing?.created ?? []),
+      ...(publishing?.reused ?? []),
+    ];
+
+    return publishedItems.find(
       (published) =>
-        published.title === item.title && published.type === item.type,
+        published.title.trim().toLowerCase() ===
+        item.title.trim().toLowerCase(),
     );
   }
 
@@ -400,9 +420,9 @@ export class OverviewPageComponent implements OnInit {
 
   renderMarkdown(
     content: string | null | undefined,
-    sources: ChatSource[] | null | undefined,
+    sources?: ChatSource[],
   ): string {
-    if (!content) {
+    if (typeof content !== 'string' || !content.trim()) {
       return '';
     }
 
@@ -418,6 +438,10 @@ export class OverviewPageComponent implements OnInit {
     const sourceByNumber = new Map<number, ChatSource>();
 
     for (const source of sources ?? []) {
+      if (!source || typeof source.source !== 'string') {
+        continue;
+      }
+
       const match = source.source.match(/^Source\s+(\d+)$/i);
 
       if (match) {
