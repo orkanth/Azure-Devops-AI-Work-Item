@@ -1,20 +1,23 @@
-
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { HealthModule } from './modules/health/health.module';
 import { WorkItemsModule } from './modules/work-items/work-items.module';
-import { GenerationModule } from './modules/generation/generation.module'; 
+import { GenerationModule } from './modules/generation/generation.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm'; 
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { UsersModule } from './modules/users/users.module';
 import { ChatModule } from './modules/chat/chat.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { resolve } from 'path/win32';
 @Module({
   imports: [
-     ConfigModule.forRoot({
+    ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: resolve(process.cwd(), '.env'),
     }),
+    AuthModule,
 
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],

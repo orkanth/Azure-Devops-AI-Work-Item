@@ -1,3 +1,4 @@
+
 <header class="topbar">
   <div class="breadcrumb">
     <span>Workspace</span>
@@ -6,7 +7,8 @@
   </div>
 
   <div class="topbar-actions">
-    
+
+    <!-- API Health -->
     <div
       class="api-health-indicator"
       [class.api-online]="apiStatus() === 'online'"
@@ -16,6 +18,7 @@
       aria-live="polite"
     >
       <span class="api-health-dot"></span>
+
       <span>
         {{
           apiStatus() === 'checking'
@@ -25,6 +28,7 @@
               : 'API offline'
         }}
       </span>
+
       <button
         type="button"
         class="api-retry"
@@ -37,14 +41,39 @@
       </button>
     </div>
 
+    <!-- Notifications -->
     <button
       type="button"
       class="icon-button notification-button"
       title="Notifications"
       aria-label="Notifications"
     >
-      <i class="pi pi-bell"></i><b></b>
+      <i class="pi pi-bell"></i>
+      <b></b>
     </button>
-    <div class="avatar avatar-blue">RK</div>
+
+    <!-- User Profile -->
+    <div class="user-profile">
+      <div class="user-details">
+        <strong>{{ userName }}</strong>
+        <span>{{ userEmail }}</span>
+      </div>
+
+      <div class="avatar avatar-blue">
+        {{ userInitials }}
+      </div>
+
+      <button
+        type="button"
+        class="logout-button"
+        (click)="logout()"
+        title="Sign out"
+        aria-label="Logout"
+      >
+        <i class="pi pi-sign-out"></i>
+        <span>Logout</span>
+      </button>
+    </div>
+
   </div>
 </header>

@@ -6,7 +6,8 @@ import { firstValueFrom } from 'rxjs';
 import {
   GenerateBoardRequest,
   GenerateBoardResponse,
-} from '../../../shared/models/generated-board.model';
+} from '../../../shared/models/generated-board.model'; 
+import { environment } from '../../../../environments/environment';
 
 @Injectable({
   providedIn: 'root',
@@ -14,8 +15,7 @@ import {
 export class BoardGenerationService {
   private readonly http = inject(HttpClient);
 
-  private readonly apiUrl =
-    'http://localhost:3000/api/generation/board';
+  private readonly apiUrl =  `${environment.apiBaseUrl}/api/generation/board`; 
 
   generateBoard(
     request: GenerateBoardRequest,

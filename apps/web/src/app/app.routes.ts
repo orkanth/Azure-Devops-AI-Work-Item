@@ -1,20 +1,27 @@
-import { Routes } from '@angular/router';
-import { AppShellComponent } from './layout/components/app-shell/app-shell.component';
 
-/**
- * Application route table.
- * Feature pages are lazy-loaded so the shell stays small and route-specific
- * code is only requested when the user opens that area.
- */
+import { Routes } from '@angular/router';
+
+import { AppShellComponent } from './layout/components/app-shell/app-shell.component';
+import { LoginComponent } from './features/login/login.component'; 
+import { authGuard } from './core/auth/auth.guard';
+
 export const appRoutes: Routes = [
+  // Public login page
+  {
+    path: 'login',
+    component: LoginComponent,
+  },
+
+  // Protected application shell
   {
     path: '',
     component: AppShellComponent,
+    canActivate: [authGuard],
     children: [
       {
         path: '',
         pathMatch: 'full',
-        title: 'WorkPilot AI | Command Center',
+        title: 'WorkBridge AI | Command Center',
         data: { pageTitle: 'AI command center' },
         loadComponent: () =>
           import('./features/overview/pages/overview-page.component').then(
@@ -33,7 +40,7 @@ export const appRoutes: Routes = [
       },
       {
         path: 'documents',
-        title: 'WorkPilot AI | Documents & RAG',
+        title: 'WorkBridge AI | Documents & RAG',
         data: { pageTitle: 'Documents & knowledge' },
         loadComponent: () =>
           import('./features/documents/pages/documents-page.component').then(
@@ -42,7 +49,7 @@ export const appRoutes: Routes = [
       },
       {
         path: 'integrations',
-        title: 'WorkPilot AI | Integrations',
+        title: 'WorkBridge AI | Integrations',
         data: { pageTitle: 'Integrations' },
         loadComponent: () =>
           import(
@@ -52,9 +59,11 @@ export const appRoutes: Routes = [
     ],
   },
 
+  // Protected AI generator
   {
     path: 'generator',
-    title: 'WorkPilot AI | AI Board Generator',
+    canActivate: [authGuard],
+    title: 'WorkBridge AI | AI Board Generator',
     data: { pageTitle: 'AI Board Generator' },
     loadComponent: () =>
       import(
