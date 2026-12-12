@@ -57,17 +57,22 @@ async def azure_search_work_items(
     state: str | None = None,
     assigned_to: str | None = None,
     search_text: str | None = None,
+    priority: int | None = None,
+    is_assigned: bool | None = None,
     page: int = 1,
     page_size: int = 20,
     sort_by: str = "id",
     sort_order: str = "DESC",
 ) -> dict:
     """Search Azure DevOps work items with filtering and pagination."""
+
     return await search_azure_work_items(
         work_item_type=work_item_type,
         state=state,
         assigned_to=assigned_to,
         search_text=search_text,
+        priority=priority,
+        is_assigned=is_assigned,
         page=page,
         page_size=page_size,
         sort_by=sort_by,
