@@ -125,9 +125,24 @@ async def azure_update_work_item(
     acceptance_criteria: str | None = None,
     state: str | None = None,
     assigned_to: str | None = None,
-    priority: str | None = None,
+    priority: int | str | None = None,
 ) -> dict:
     """Update fields on an existing Azure DevOps work item."""
+
+    # Convert Azure DevOps numeric priorities into business labels.
+    priority_map = {
+        1: "Critical",
+        2: "High",
+        3: "Medium",
+        4: "Low",
+    }
+
+    if isinstance(priority, int) and not isinstance(priority, bool):
+        priority = priority_map.get(priority)
+
+        if priority is None:
+            raise ValueError("Invalid priority. Allowed numeric values: 1, 2, 3, 4.")
+
     return await update_azure_work_item(
         work_item_id=work_item_id,
         title=title,

@@ -90,7 +90,7 @@
             </div>
 
             <h4>{{ item.title }}</h4>
-
+            <p *ngIf="item?.acceptanceCriteria">{{ item?.acceptanceCriteria }}</p>
             @if (getPublishedWorkItem(item); as published) {
               <div class="work-item-footer">
                 @if (published.url) {
@@ -147,11 +147,16 @@
             </div>
 
             <h4>{{ item.title }}</h4>
-
+            <h4>{{ item.acceptanceCriteria }}</h4>
+            <p *ngIf="item?.acceptanceCriteria">{{ item?.acceptanceCriteria }}</p>
             <div class="work-item-meta">
               <span class="type-label">{{ item.type }}</span>
               <span class="meta-separator">·</span>
               <span>{{ item.assignedTo || 'Unassigned' }}</span>
+              <span class="meta-separator">·</span>
+              <span>{{ item.priority }}</span>
+
+              
             </div>
 
             @if (item.url) {

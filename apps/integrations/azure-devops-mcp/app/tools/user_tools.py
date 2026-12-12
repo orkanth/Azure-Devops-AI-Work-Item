@@ -1,5 +1,4 @@
-from urllib.parse import quote
-
+from urllib.parse import urlparse
 from app.auth.config import get_azure_devops_settings
 
 from app.azure_devops.client import AzureDevOpsClient
@@ -38,7 +37,7 @@ async def search_users(query: str) -> dict:
         raise ValueError("User search query cannot be empty.")
 
     settings = get_azure_devops_settings()
-    organization = quote(settings.organization, safe="")
+    organization = get_organization_name(settings)
 
     url = f"https://vssps.dev.azure.com/{organization}" "/_apis/graph/users"
 
@@ -109,8 +108,7 @@ async def list_users() -> dict:
 
     # Extract the normalized organization URL.
     # Example: https://dev.azure.com/Koundeep -> Koundeep
-    base_url = settings.base_url
-    organization = base_url.split("/")[3]
+    organization = get_organization_name(settings)
 
     url = f"https://vssps.dev.azure.com/{organization}" "/_apis/graph/users"
 
@@ -159,3 +157,16 @@ async def resolve_user(query: str) -> dict:
         )
 
     return users[0]
+
+
+def get_organization_name(settings) -> str:
+    """
+    Extract the Azure DevOps organization name from configuration.
+    Supports both a full URL and a plain organization name.
+    """
+    value = settings.base_url.strip().rstrip("/")
+
+    if value.startswith(("https://", "http://")):
+        return urlparse(value).path.strip("/").split("/")[0]
+
+    return value
