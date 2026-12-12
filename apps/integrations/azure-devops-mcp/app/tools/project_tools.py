@@ -108,29 +108,46 @@ async def list_iterations() -> dict:
 
 
 async def get_work_item_types() -> dict:
-    """Get work item types configured for the Azure DevOps project."""
-    from app.auth.config import get_azure_devops_settings
+    """Get work item types, states and transitions."""
+
+    from urllib.parse import quote
+
     from app.azure_devops.client import AzureDevOpsClient
 
-    settings = get_azure_devops_settings()
     client = AzureDevOpsClient()
 
     try:
         data = await client.get(
-            f"/{settings.project}/_apis/wit/workitemtypes",
+            "/_apis/wit/workitemtypes",
             params={"api-version": "7.1"},
         )
 
-        work_item_types = [
-            {
-                "name": item.get("name"),
-                "description": item.get("description"),
-                "color": item.get("color"),
-                "is_disabled": item.get("isDisabled", False),
-                "url": item.get("url"),
-            }
-            for item in data.get("value", [])
-        ]
+        work_item_types = []
+
+        for item in data.get("value", []):
+            name = item.get("name")
+
+            if not name:
+                continue
+
+            encoded_type = quote(name, safe="")
+
+            details = await client.get(
+                f"/_apis/wit/workitemtypes/{encoded_type}",
+                params={"api-version": "7.1"},
+            )
+
+            work_item_types.append(
+                {
+                    "name": name,
+                    "description": item.get("description"),
+                    "color": item.get("color"),
+                    "is_disabled": item.get("isDisabled", False),
+                    "states": details.get("states", []),
+                    "transitions": details.get("transitions", {}),
+                    "url": details.get("url"),
+                }
+            )
 
         return {
             "count": len(work_item_types),

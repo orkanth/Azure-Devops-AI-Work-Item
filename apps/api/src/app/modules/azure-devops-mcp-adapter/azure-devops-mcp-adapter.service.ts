@@ -8,6 +8,7 @@ import {
 import {
   AzureDevOpsWorkItem,
   CreateAzureDevOpsWorkItemInput,
+  WorkItemFilters,
 } from '../azure-devops/azure-devops.service';
 import { AzureDevOpsMcpService } from '../azure-devops-mcp/azure-devops-mcp.service';
 
@@ -195,6 +196,50 @@ export class AzureDevOpsMcpAdapter {
     }
   }
 
+  async getWorkItemTypeStates(workItemType: string): Promise<string[]> {
+    const result = await this.mcpService.callTool<unknown>(
+      'azure_get_work_item_types',
+      {},
+    );
+
+    const response = this.asRecord(result);
+
+    if (!response) {
+      throw new BadGatewayException('Invalid response from Azure DevOps MCP.');
+    }
+
+    if (response.success === false) {
+      throw new BadGatewayException(
+        String(response.message ?? 'Unable to retrieve work item types.'),
+      );
+    }
+
+    const workItemTypes = Array.isArray(response.work_item_types)
+      ? response.work_item_types
+      : [];
+
+    const matchingType = workItemTypes
+      .map((item) => this.asRecord(item))
+      .find(
+        (item) =>
+          String(item?.name ?? '').toLowerCase() === workItemType.toLowerCase(),
+      );
+
+    if (!matchingType) {
+      throw new NotFoundException(
+        `Work item type "${workItemType}" was not found in Azure DevOps.`,
+      );
+    }
+
+    const states = Array.isArray(matchingType.states)
+      ? matchingType.states
+      : [];
+
+    return states
+      .map((state) => this.asRecord(state)?.name)
+      .filter((name): name is string => typeof name === 'string');
+  }
+
   async searchUsers(query: string): Promise<AzureDevOpsUser[]> {
     const result = await this.mcpService.callTool<unknown>(
       'azure_search_users',
@@ -229,6 +274,39 @@ export class AzureDevOpsMcpAdapter {
     });
   }
 
+  async listUsers(): Promise<AzureDevOpsUser[]> {
+    const result = await this.mcpService.callTool<unknown>(
+      'azure_list_users',
+      {},
+    );
+
+    const values = this.extractArray(result, ['users', 'items']);
+
+    return values.map((value) => {
+      const user = this.asRecord(value);
+
+      if (!user) {
+        throw new BadGatewayException(
+          'Invalid user response from Azure DevOps MCP.',
+        );
+      }
+
+      const displayName = user.displayName ?? user.display_name ?? user.name;
+
+      const email = user.email ?? user.mailAddress ?? user.principalName;
+
+      if (typeof displayName !== 'string' || typeof email !== 'string') {
+        throw new BadGatewayException(
+          'Azure DevOps MCP returned a user without a display name or email.',
+        );
+      }
+
+      return {
+        displayName,
+        email,
+      };
+    });
+  }
   async createWorkItem(
     input: CreateAzureDevOpsWorkItemInput,
   ): Promise<AzureDevOpsWorkItem> {
@@ -326,66 +404,150 @@ export class AzureDevOpsMcpAdapter {
   }
 
   async bulkDeleteWorkItems(
-  ids: number[],
-  confirm: boolean,
-): Promise<BulkDeleteAzureDevOpsWorkItemsResult> {
-  if (!Array.isArray(ids) || ids.length === 0) {
-    throw new BadRequestException(
-      'At least one work item ID is required.',
+    ids: number[],
+    confirm: boolean,
+  ): Promise<BulkDeleteAzureDevOpsWorkItemsResult> {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      throw new BadRequestException('At least one work item ID is required.');
+    }
+
+    if (ids.some((id) => !Number.isInteger(id) || id <= 0)) {
+      throw new BadRequestException(
+        'Every work item ID must be a positive integer.',
+      );
+    }
+
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException('Duplicate work item IDs are not allowed.');
+    }
+
+    if (confirm !== true) {
+      throw new BadRequestException(
+        'Bulk deletion requires explicit human confirmation.',
+      );
+    }
+
+    const result = await this.mcpService.callTool<unknown>(
+      'azure_bulk_delete_work_items',
+      {
+        work_item_ids: ids,
+        confirm: true,
+      },
     );
+
+    const response = this.asRecord(result);
+
+    if (!response) {
+      throw new BadGatewayException(
+        'Invalid bulk-delete response from Azure DevOps MCP.',
+      );
+    }
+
+    if (
+      response.operation !== 'bulk_delete' ||
+      typeof response.success !== 'boolean' ||
+      typeof response.requested_count !== 'number' ||
+      typeof response.deleted_count !== 'number' ||
+      typeof response.failed_count !== 'number' ||
+      !Array.isArray(response.results)
+    ) {
+      throw new BadGatewayException(
+        'Azure DevOps MCP returned an incomplete bulk-delete response.',
+      );
+    }
+
+    return response as unknown as BulkDeleteAzureDevOpsWorkItemsResult;
   }
 
-  if (
-    ids.some(
-      (id) => !Number.isInteger(id) || id <= 0,
-    )
-  ) {
-    throw new BadRequestException(
-      'Every work item ID must be a positive integer.',
+  async searchWorkItems(filters: WorkItemFilters = {}) {
+    const result = await this.mcpService.callTool<unknown>(
+      'azure_search_work_items',
+      {
+        ...(filters.type ? { work_item_type: filters.type } : {}),
+        ...(filters.state ? { state: filters.state } : {}),
+        ...(filters.assignedTo ? { assigned_to: filters.assignedTo } : {}),
+        ...(filters.priority !== undefined
+          ? { priority: filters.priority }
+          : {}),
+        ...(filters.is_assigned !== undefined
+          ? { is_assigned: filters.is_assigned }
+          : {}),
+        ...(filters.page !== undefined ? { page: filters.page } : {}),
+        ...(filters.pageSize !== undefined
+          ? { page_size: filters.pageSize }
+          : {}),
+        ...(filters.sortBy ? { sort_by: filters.sortBy } : {}),
+        ...(filters.sortOrder ? { sort_order: filters.sortOrder } : {}),
+      },
     );
+
+    const response = this.asRecord(result);
+
+    if (!response) {
+      throw new BadGatewayException(
+        'Invalid response from Azure DevOps MCP search.',
+      );
+    }
+
+    this.throwIfFailed(response);
+
+    if (!Array.isArray(response.items)) {
+      throw new BadGatewayException(
+        'Azure DevOps MCP returned an invalid work-item list.',
+      );
+    }
+
+    return {
+      items: response.items.map((item, index) => {
+        const record = this.asRecord(item);
+        const raw = record?.work_item
+          ? this.asRecord(record.work_item)
+          : record;
+
+        console.log(
+          `[MCP Search] Item ${index}:`,
+          JSON.stringify({
+            keys: record ? Object.keys(record) : [],
+            id: raw?.id,
+            idType: typeof raw?.id,
+            url: raw?.url,
+            hasFields: !!raw?.fields,
+            hasRelations: Array.isArray(raw?.relations),
+          }),
+        );
+
+        return this.toWorkItem(item);
+      }),
+      totalRecords: Number(response.total ?? 0),
+      page: Number(response.page ?? 1),
+      pageSize: Number(response.page_size ?? 20),
+    };
   }
 
-  if (new Set(ids).size !== ids.length) {
-    throw new BadRequestException(
-      'Duplicate work item IDs are not allowed.',
+  async getWorkItemCounts(): Promise<{
+    total: number;
+    active: number;
+    newItems: number;
+    completed: number;
+  }> {
+    const result = await this.mcpService.callTool<unknown>(
+      'azure_get_work_item_counts',
+      {},
     );
+
+    const response = this.asRecord(result);
+
+    if (!response || response.success === false) {
+      throw new BadGatewayException(
+        String(response?.message ?? 'Unable to retrieve work-item counts.'),
+      );
+    }
+
+    return {
+      total: Number(response.total ?? 0),
+      active: Number(response.active ?? 0),
+      newItems: Number(response.newItems ?? 0),
+      completed: Number(response.completed ?? 0),
+    };
   }
-
-  if (confirm !== true) {
-    throw new BadRequestException(
-      'Bulk deletion requires explicit human confirmation.',
-    );
-  }
-
-  const result = await this.mcpService.callTool<unknown>(
-    'azure_bulk_delete_work_items',
-    {
-      work_item_ids: ids,
-      confirm: true,
-    },
-  );
-
-  const response = this.asRecord(result);
-
-  if (!response) {
-    throw new BadGatewayException(
-      'Invalid bulk-delete response from Azure DevOps MCP.',
-    );
-  }
-
-  if (
-    response.operation !== 'bulk_delete' ||
-    typeof response.success !== 'boolean' ||
-    typeof response.requested_count !== 'number' ||
-    typeof response.deleted_count !== 'number' ||
-    typeof response.failed_count !== 'number' ||
-    !Array.isArray(response.results)
-  ) {
-    throw new BadGatewayException(
-      'Azure DevOps MCP returned an incomplete bulk-delete response.',
-    );
-  }
-
-  return response as unknown as BulkDeleteAzureDevOpsWorkItemsResult;
-}
 }

@@ -58,6 +58,23 @@ class AzureDevOpsClient:
         response.raise_for_status()
         return response.json()
 
+    async def post_json_patch(
+        self,
+        path: str,
+        json: list,
+        params: dict | None = None,
+    ) -> dict:
+        response = await self.client.post(
+            path,
+            json=json,
+            params=params,
+            headers={
+                "Content-Type": "application/json-patch+json",
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
     async def delete(
         self,
         path: str,

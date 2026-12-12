@@ -1,4 +1,6 @@
 import asyncio
+
+import httpx
 from app.auth.config import get_azure_devops_settings
 from app.azure_devops.client import AzureDevOpsClient
 from urllib.parse import quote
@@ -23,30 +25,16 @@ async def search_work_items(
 ) -> dict:
     """
     Search Azure DevOps work items with filtering, sorting and pagination.
-
-    Supports:
-    - Work item type
-    - State
-    - Assigned user
-    - Search text
-    - Priority (1-4)
-    - Assigned / unassigned filter
-    - Pagination
-    - Sorting
     """
 
-    # --------------------------------------------------
     # 1. Validate pagination
-    # --------------------------------------------------
     if page < 1:
         raise ValueError("Page must be greater than or equal to 1.")
 
     if page_size < 1 or page_size > 200:
         raise ValueError("Page size must be between 1 and 200.")
 
-    # --------------------------------------------------
     # 2. Validate priority
-    # --------------------------------------------------
     if priority is not None:
         if isinstance(priority, bool) or not isinstance(priority, int):
             raise ValueError("Priority must be an integer between 1 and 4.")
@@ -54,18 +42,14 @@ async def search_work_items(
         if priority not in (1, 2, 3, 4):
             raise ValueError("Priority must be between 1 and 4.")
 
-    # --------------------------------------------------
     # 3. Validate assignment filter
-    # --------------------------------------------------
     if is_assigned is not None and not isinstance(is_assigned, bool):
         raise ValueError("is_assigned must be a boolean.")
 
     if is_assigned is False and assigned_to:
         raise ValueError("Cannot combine is_assigned=False with assigned_to.")
 
-    # --------------------------------------------------
     # 4. Validate sorting
-    # --------------------------------------------------
     allowed_sort_fields = {
         "id": "System.Id",
         "title": "System.Title",
@@ -91,9 +75,7 @@ async def search_work_items(
 
     order_by = allowed_sort_fields[sort_field]
 
-    # --------------------------------------------------
     # 5. Build WIQL conditions
-    # --------------------------------------------------
     conditions = []
 
     if work_item_type:
@@ -103,28 +85,20 @@ async def search_work_items(
         conditions.append(f"[System.State] = '{_escape_wiql(state)}'")
 
     if assigned_to:
-        conditions.append(
-            f"[System.AssignedTo] CONTAINS " f"'{_escape_wiql(assigned_to)}'"
-        )
+        conditions.append(f"[System.AssignedTo] CONTAINS '{_escape_wiql(assigned_to)}'")
 
-    # Priority filter
     if priority is not None:
         conditions.append(f"[Microsoft.VSTS.Common.Priority] = {priority}")
 
-    # Assigned / unassigned filter
     if is_assigned is True:
         conditions.append("[System.AssignedTo] <> ''")
     elif is_assigned is False:
         conditions.append("[System.AssignedTo] = ''")
 
-    # Search text
     if search_text:
-        escaped_search = _escape_wiql(search_text)
-        conditions.append(f"[System.Title] CONTAINS '{escaped_search}'")
+        conditions.append(f"[System.Title] CONTAINS '{_escape_wiql(search_text)}'")
 
-    # --------------------------------------------------
     # 6. Build WIQL query
-    # --------------------------------------------------
     where_clause = " AND ".join(conditions) if conditions else "[System.Id] > 0"
 
     wiql = f"""
@@ -134,33 +108,20 @@ async def search_work_items(
         ORDER BY {order_by} {order}
     """
 
-    # --------------------------------------------------
-    # 7. Execute WIQL query
-    # --------------------------------------------------
     client = AzureDevOpsClient()
 
     try:
-        query_response = await client.post(
+        # 7. Execute WIQL query
+        wiql_response = await client.post(
             "_apis/wit/wiql",
             json={"query": wiql},
             params={"api-version": "7.1"},
         )
 
-        work_item_refs = query_response.get("workItems", [])
+        work_item_refs = wiql_response.get("workItems", [])
         total_count = len(work_item_refs)
 
-        if not work_item_refs:
-            return {
-                "items": [],
-                "total": 0,
-                "page": page,
-                "page_size": page_size,
-                "total_pages": 0,
-            }
-
-        # --------------------------------------------------
         # 8. Apply pagination
-        # --------------------------------------------------
         total_pages = (total_count + page_size - 1) // page_size
 
         start_index = (page - 1) * page_size
@@ -177,59 +138,44 @@ async def search_work_items(
                 "total_pages": total_pages,
             }
 
-        # --------------------------------------------------
-        # 9. Retrieve work item details
-        # --------------------------------------------------
+        # 9. Retrieve complete work item details
         ids = ",".join(str(item["id"]) for item in paginated_refs)
+
+        requested_fields = [
+            "System.Id",
+            "System.Title",
+            "System.WorkItemType",
+            "System.State",
+            "System.AssignedTo",
+            "System.ChangedDate",
+            "Microsoft.VSTS.Common.Priority",
+            "System.Description",
+            "Microsoft.VSTS.Common.AcceptanceCriteria",
+        ]
 
         details_response = await client.get(
             "_apis/wit/workitems",
             params={
                 "ids": ids,
-                "fields": (
-                    "System.Id,System.Title,System.WorkItemType,"
-                    "System.State,System.AssignedTo,System.ChangedDate,"
-                    "Microsoft.VSTS.Common.Priority"
-                ),
+                "$expand": "relations",
                 "api-version": "7.1",
             },
         )
 
-        work_items = details_response.get("value", [])
-
-        # --------------------------------------------------
-        # 10. Map response
-        # --------------------------------------------------
-        results = []
-
-        for item in work_items:
-            fields = item.get("fields", {})
-            assigned_to_field = fields.get("System.AssignedTo")
-
-            results.append(
-                {
-                    "id": item.get("id"),
-                    "title": fields.get("System.Title"),
-                    "work_item_type": fields.get("System.WorkItemType"),
-                    "state": fields.get("System.State"),
-                    "assigned_to": (
-                        assigned_to_field.get("displayName")
-                        if isinstance(assigned_to_field, dict)
-                        else assigned_to_field
-                    ),
-                    "priority": fields.get("Microsoft.VSTS.Common.Priority"),
-                    "changed_date": fields.get("System.ChangedDate"),
-                    "url": item.get("url"),
-                }
-            )
+        items = details_response.get("value", [])
 
         return {
-            "items": results,
+            "items": items,
             "total": total_count,
             "page": page,
             "page_size": page_size,
             "total_pages": total_pages,
         }
+
+    except httpx.HTTPStatusError as exc:
+        print("Azure DevOps HTTP Status:", exc.response.status_code)
+        print("Azure DevOps Error Response:", exc.response.text)
+        raise
 
     finally:
         await client.close()
@@ -299,12 +245,25 @@ async def create_work_item(
     # --------------------------------------------------
     # 4. Validate acceptance criteria
     # --------------------------------------------------
-    if (
-        acceptance_criteria
-        and acceptance_criteria.strip()
-        and work_item_type not in ("User Story", "Bug")
-    ):
-        raise ValueError("Acceptance criteria can only be added to User Story or Bug.")
+    if acceptance_criteria and acceptance_criteria.strip():
+        if work_item_type in ("User Story", "Bug"):
+            # Keep acceptance criteria in its dedicated Azure DevOps field.
+            pass
+        else:
+            # Preserve acceptance criteria in the description for
+            # work-item types that do not support the dedicated field.
+            criteria_text = acceptance_criteria.strip()
+
+            description = (
+                (
+                    f"{description.strip()}\n\n"
+                    if description and description.strip()
+                    else ""
+                )
+                + f"<b>Acceptance Criteria</b><br>{criteria_text.replace(chr(10), '<br>')}"
+            )
+
+            acceptance_criteria = None
 
     settings = get_azure_devops_settings()
     client = AzureDevOpsClient()
@@ -407,9 +366,10 @@ async def create_work_item(
         # --------------------------------------------------
         encoded_type = quote(work_item_type, safe="")
 
-        states_response = await client.get(
-            f"/_apis/wit/workitemtypes/{encoded_type}/states",
-            params={"api-version": "7.1-preview.1"},
+        result = await client.post_json_patch(
+            f"/_apis/wit/workitems/${encoded_type}",
+            json=patch_document,
+            params={"api-version": "7.1"},
         )
 
         # --------------------------------------------------
@@ -871,7 +831,6 @@ async def find_work_items_by_title(title: str) -> dict:
         raise ValueError("Title cannot be empty.")
 
     settings = get_azure_devops_settings()
-    project = quote(settings.project, safe="")
     escaped_title = _escape_wiql(title.strip())
 
     wiql = f"""
@@ -886,7 +845,7 @@ async def find_work_items_by_title(title: str) -> dict:
 
     try:
         result = await client.post(
-            f"/{project}/_apis/wit/wiql",
+            "/_apis/wit/wiql",
             json={"query": wiql},
             params={"api-version": "7.1"},
         )
@@ -1003,7 +962,7 @@ async def get_work_item_counts() -> dict:
         """
 
         result = await client.post(
-            f"/{project}/_apis/wit/wiql",
+            "/_apis/wit/wiql",
             json={"query": wiql},
             params={"api-version": "7.1"},
         )

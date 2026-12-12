@@ -99,6 +99,39 @@ async def search_users(query: str) -> dict:
     }
 
 
+async def list_users() -> dict:
+    """
+    List all Azure DevOps users.
+    Used to resolve user email addresses and principal names
+    into display names.
+    """
+    settings = get_azure_devops_settings()
+
+    # Extract the normalized organization URL.
+    # Example: https://dev.azure.com/Koundeep -> Koundeep
+    base_url = settings.base_url
+    organization = base_url.split("/")[3]
+
+    url = f"https://vssps.dev.azure.com/{organization}" "/_apis/graph/users"
+
+    client = AzureDevOpsClient()
+
+    try:
+        response = await client.get(
+            url,
+            params={"api-version": GRAPH_API_VERSION},
+        )
+    finally:
+        await client.close()
+
+    users = response.get("value", [])
+
+    return {
+        "count": len(users),
+        "users": [_map_user(user) for user in users],
+    }
+
+
 async def resolve_user(query: str) -> dict:
     """
     Resolve a user only when there is exactly one match.

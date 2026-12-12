@@ -19,6 +19,7 @@ from app.tools.work_item_tools import (
     get_work_item_counts as get_azure_work_item_counts,
 )
 from app.tools.user_tools import (
+    list_users as list_azure_users,
     search_users as search_azure_users,
     resolve_user as resolve_azure_user,
 )
@@ -199,6 +200,12 @@ async def azure_find_work_item_ids_by_tag(
 async def azure_get_work_item_counts() -> dict:
     """Get work-item counts grouped by state."""
     return await get_azure_work_item_counts()
+
+
+@mcp.tool()
+async def azure_list_users() -> dict:
+    """List all Azure DevOps users."""
+    return await list_azure_users()
 
 
 @mcp.tool()

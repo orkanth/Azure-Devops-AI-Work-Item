@@ -60,13 +60,10 @@ export class WorkItemsService {
   ) {}
 
   async findAll(filters: WorkItemFilters = {}) {
-    const [result, displayNames] = await Promise.all([
-      this.azureDevOpsService.getWorkItems(filters),
-      this.azureDevOpsService.getUserDisplayNames(),
-    ]);
+    const result = await this.azureDevOpsMcpAdapter.searchWorkItems(filters);
 
     const items = result.items.map((item) =>
-      this.mapWorkItem(item, displayNames),
+      this.mapWorkItem(item, new Map<string, string>()),
     );
 
     return {
@@ -76,7 +73,6 @@ export class WorkItemsService {
       pageSize: result.pageSize,
     };
   }
-
   private mapWorkItem(
     item: AzureDevOpsWorkItem,
     displayNames: Map<string, string>,
@@ -184,17 +180,38 @@ export class WorkItemsService {
   }
 
   async create(dto: CreateWorkItemDto): Promise<WorkItemResponse> {
-    const createdItem = await this.azureDevOpsService.createWorkItem(dto);
+    const createdItem = await this.azureDevOpsMcpAdapter.createWorkItem({
+      type: dto.type,
+      title: dto.title,
+      description: dto.description,
+      acceptanceCriteria: dto.acceptanceCriteria,
+      assignedTo: dto.assignedTo,
+      parentId: dto.parentId,
+      priority: dto.priority,
+    });
 
-    // Map the response without making another external identity request.
-    // The next GET /work-items request will resolve display names.
     return this.mapWorkItem(createdItem, new Map<string, string>());
+  }
+
+  private mapPriorityToNumber(
+    priority?: CreateWorkItemDto['priority'],
+  ): number | undefined {
+    if (!priority) return undefined;
+
+    const priorityMap = {
+      Critical: 1,
+      High: 2,
+      Medium: 3,
+      Low: 4,
+    };
+
+    return priorityMap[priority];
   }
 
   async update(id: number, dto: UpdateWorkItemDto): Promise<WorkItemResponse> {
     // Validate state only when the request includes a state change.
     if (dto.state !== undefined) {
-      const existingItem = await this.azureDevOpsService.getWorkItemById(id);
+      const existingItem = await this.azureDevOpsMcpAdapter.getWorkItemById(id);
 
       if (!existingItem) {
         throw new NotFoundException(`Work item ${id} not found.`);
@@ -209,13 +226,13 @@ export class WorkItemsService {
         );
       }
 
-      // Retrieve allowed states dynamically from Azure DevOps.
+      // Retrieve allowed states through MCP.
       const allowedStates =
         await this.azureDevOpsService.getWorkItemTypeStates(workItemType);
 
       const requestedState = dto.state.trim();
 
-      // Match case-insensitively, but use the official Azure DevOps value.
+      // Match case-insensitively.
       const matchedState = allowedStates.find(
         (state) => state.toLowerCase() === requestedState.toLowerCase(),
       );
@@ -233,7 +250,7 @@ export class WorkItemsService {
       };
     }
 
-    // Execute the existing Azure DevOps update.
+    // Execute the existing update through MCP.
     const updatedItem = await this.azureDevOpsService.updateWorkItem(id, dto);
 
     const displayNames = await this.azureDevOpsService
@@ -433,7 +450,7 @@ export class WorkItemsService {
 
   async findOne(id: number): Promise<WorkItemResponse> {
     const [item, displayNames] = await Promise.all([
-      this.azureDevOpsService.getWorkItemById(id),
+      this.azureDevOpsMcpAdapter.getWorkItemById(id),
       this.azureDevOpsService.getUserDisplayNames(),
     ]);
 
