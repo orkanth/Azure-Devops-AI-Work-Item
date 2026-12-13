@@ -1,13 +1,24 @@
+
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { catchError, throwError } from 'rxjs';
 import { AppFeedbackService } from '../services/app-feedback.service';
 
-/** Provides a consistent, user-safe message for failed API requests. */
+/** Adds JWT authentication and provides consistent API error messages. */
 export const apiErrorInterceptor: HttpInterceptorFn = (request, next) => {
   const feedback = inject(AppFeedbackService);
+  const token = sessionStorage.getItem('access_token');
 
-  return next(request).pipe(
+  const authRequest =
+    token && !request.url.includes('/auth/login')
+      ? request.clone({
+          setHeaders: {
+            Authorization: `Bearer ${token}`,
+          },
+        })
+      : request;
+
+  return next(authRequest).pipe(
     catchError((error: unknown) => {
       if (error instanceof HttpErrorResponse) {
         const message =

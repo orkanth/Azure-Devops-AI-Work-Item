@@ -11,6 +11,11 @@ import { UsersModule } from './modules/users/users.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { resolve } from 'node:path';
+import { PassportModule } from '@nestjs/passport';
+import { APP_GUARD } from '@nestjs/core';
+import { AuthService } from './modules/auth/auth.service';
+import { JwtStrategy } from './modules/auth/strategies/jwt.strategy';
+import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard';
 
 @Module({
   imports: [
@@ -40,8 +45,13 @@ import { resolve } from 'node:path';
     DocumentsModule,
     UsersModule,
     ChatModule,
+    PassportModule.register({
+      defaultStrategy: 'jwt',
+    }),
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,  
+  ], 
 })
 export class AppModule {}

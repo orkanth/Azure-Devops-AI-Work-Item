@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { HealthService } from './health.service';
+import { Public } from '../auth/decorators/public.decorator';
 
 @Controller('health')
 export class HealthController {
@@ -7,6 +8,7 @@ export class HealthController {
     private readonly healthService: HealthService,
   ) {}
 
+  @Public()
   @Get()
   getHealth() {
     return this.healthService.getHealth();

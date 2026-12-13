@@ -623,17 +623,25 @@ export class OverviewPageComponent implements OnInit {
       : (this.currentUser?.providers?.[0] ?? 'azure-devops'),
   );
 
-  selectProvider(provider: Provider): void {
+  async selectProvider(provider: Provider): Promise<void> {
     if (!this.isAdmin()) {
       return;
     }
 
-    if (!this.currentUser?.providers.includes(provider)) {
+    if (!this.currentUser?.providers?.includes(provider)) {
+      return;
+    }
+
+    if (this.selectedProvider() === provider) {
       return;
     }
 
     this.selectedProvider.set(provider);
 
     console.log('[Workspace] Selected provider:', provider);
+
+    if (provider === 'azure-devops') {
+      await this.refreshWorkItems();
+    }
   }
 }
