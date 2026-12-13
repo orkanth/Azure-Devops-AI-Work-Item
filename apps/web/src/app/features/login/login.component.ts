@@ -9,15 +9,18 @@ import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
 
+interface LoginUser {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+  providers: string[];
+}
+
 interface LoginResponse {
   access_token?: string;
   accessToken?: string;
-  user?: {
-    id: number;
-    email: string;
-    name?: string;
-    role?: string;
-  };
+  user?: LoginUser;
   message?: string;
 }
 
@@ -37,9 +40,7 @@ export class LoginComponent {
   showPassword = false;
   errorMessage = '';
 
-  // Change this URL if your NestJS API uses another port.
-  private readonly apiUrl =
-  `${environment.apiBaseUrl}/auth/login`;
+  private readonly apiUrl = `${environment.apiBaseUrl}/auth/login`;
 
   loginForm = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
@@ -62,24 +63,19 @@ export class LoginComponent {
         next: (response) => {
           const token = response.access_token ?? response.accessToken;
 
-          if (!token) {
-            this.errorMessage =
-              'Login response did not contain an access token.';
+          if (!token || !response.user) {
+            this.errorMessage = 'Invalid login response from server.';
             this.loading = false;
             return;
           }
 
-          // MVP token storage. Prefer secure HttpOnly cookies for production.
           sessionStorage.setItem('access_token', token);
+          sessionStorage.setItem(
+            'current_user',
+            JSON.stringify(response.user),
+          );
 
-          if (response.user) {
-            sessionStorage.setItem(
-              'current_user',
-              JSON.stringify(response.user)
-            );
-          }
-
-         this.router.navigate(['/']);
+          this.router.navigate(['/']);
         },
         error: (error) => {
           this.errorMessage =

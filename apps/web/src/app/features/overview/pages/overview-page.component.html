@@ -1,3 +1,39 @@
+@if (isAdmin()) {
+  <section class="provider-selector">
+    <div class="provider-heading">
+      <span class="provider-icon">
+        <i class="pi pi-th-large"></i>
+      </span>
+
+      <div>
+        <span class="eyebrow">WORKSPACE</span>
+        <h3>Select your provider</h3>
+      </div>
+    </div>
+
+    <div class="provider-options">
+      <button
+        type="button"
+        class="provider-button"
+        [class.active]="selectedProvider() === 'azure-devops'"
+        (click)="selectProvider('azure-devops')"
+      >
+        <i class="pi pi-microsoft"></i>
+        Azure DevOps
+      </button>
+
+      <button
+        type="button"
+        class="provider-button"
+        [class.active]="selectedProvider() === 'jira'"
+        (click)="selectProvider('jira')"
+      >
+        <i class="pi pi-ticket"></i>
+        Jira
+      </button>
+    </div>
+  </section>
+}
 <section class="welcome-row">
   <div>
     <div class="eyebrow">
@@ -20,7 +56,6 @@
     <i class="pi pi-list" aria-hidden="true"></i> Browse work items
   </button>
 </section>
-
 <app-overview-stats [stats]="stats()"></app-overview-stats>
 @if (isChatLoading()) {
   <div class="ai-processing" role="status" aria-live="polite">
@@ -68,42 +103,49 @@
     <!-- Publishing Results -->
     @if (response.publishing_result; as publishing) {
       <div class="publishing-results">
-        @if (publishing.summary || publishing.created?.length || publishing.reused?.length || publishing.failed?.length) {
-        <div class="results-header">
-          <div>
-            <h3>Azure DevOps Publishing Results</h3>
-            <p>Work items processed successfully.</p>
-          </div>
+        @if (
+          publishing.summary ||
+          publishing.created?.length ||
+          publishing.reused?.length ||
+          publishing.failed?.length
+        ) {
+          <div class="results-header">
+            <div>
+              <h3>Azure DevOps Publishing Results</h3>
+              <p>Work items processed successfully.</p>
+            </div>
 
-          <span class="results-count">
-            {{ publishing.summary?.created ?? publishing.created?.length ?? 0 }}
-            created
-          </span>
-        </div>
-      }
+            <span class="results-count">
+              {{
+                publishing.summary?.created ?? publishing.created?.length ?? 0
+              }}
+              created
+            </span>
+          </div>
+        }
         <div class="publishing-summary">
           @if (publishing.summary?.created || publishing.created?.length) {
-          <div class="publishing-stat">
-            <strong>{{
-              publishing.summary?.created ?? publishing.created?.length ?? 0
-            }}</strong>
-            <span>Created</span>
-          </div>
-        }
-         @if (publishing.summary?.reused || publishing.reused?.length) {
-          <div class="publishing-stat">
-            <strong>{{
-              publishing.summary?.reused ?? publishing.reused?.length ?? 0
-            }}</strong>
-            <span>Reused</span>
-          </div>
-        }
-           @if (publishing.summary?.failed || publishing.failed?.length) {
-          <div class="publishing-stat">
-            <strong>{{ publishing.summary?.failed ?? 0 }}</strong>
-            <span>Failed</span>
-          </div>
-        }
+            <div class="publishing-stat">
+              <strong>{{
+                publishing.summary?.created ?? publishing.created?.length ?? 0
+              }}</strong>
+              <span>Created</span>
+            </div>
+          }
+          @if (publishing.summary?.reused || publishing.reused?.length) {
+            <div class="publishing-stat">
+              <strong>{{
+                publishing.summary?.reused ?? publishing.reused?.length ?? 0
+              }}</strong>
+              <span>Reused</span>
+            </div>
+          }
+          @if (publishing.summary?.failed || publishing.failed?.length) {
+            <div class="publishing-stat">
+              <strong>{{ publishing.summary?.failed ?? 0 }}</strong>
+              <span>Failed</span>
+            </div>
+          }
         </div>
 
         @if (publishing.created?.length) {

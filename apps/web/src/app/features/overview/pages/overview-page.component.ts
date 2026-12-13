@@ -31,6 +31,17 @@ import {
   GeneratedWorkItem,
   PublishedWorkItem,
 } from '../models/chat.model';
+
+type Provider = 'azure-devops' | 'jira';
+
+interface CurrentUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  providers: Provider[];
+}
+
 @Component({
   selector: 'app-overview-page',
   standalone: true,
@@ -57,6 +68,7 @@ export class OverviewPageComponent implements OnInit {
 
   private conversationId: string = crypto.randomUUID();
   readonly visibleWorkItemCount = signal(4);
+
   constructor() {
     effect(() => {
       const prompt = this.navigation.promptSeed();
@@ -83,9 +95,10 @@ export class OverviewPageComponent implements OnInit {
   pendingProposal: PromptProposal | null = null;
   deleteAcknowledged = false;
   ngOnInit(): void {
-    this.loadDashboardSummary();
+    if (this.selectedProvider() === 'azure-devops') {
+      this.loadDashboardSummary();
+    }
   }
-
   private async loadDashboardSummary(): Promise<void> {
     try {
       await this.workItemStore.refreshSummary();
@@ -592,5 +605,35 @@ export class OverviewPageComponent implements OnInit {
     }
 
     this.openSourceDocument(source);
+  }
+  private readonly currentUser: CurrentUser | null = (() => {
+    try {
+      const storedUser = sessionStorage.getItem('current_user');
+      return storedUser ? (JSON.parse(storedUser) as CurrentUser) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  readonly isAdmin = computed(() => this.currentUser?.role === 'admin');
+
+  readonly selectedProvider = signal<Provider>(
+    this.currentUser?.role === 'admin'
+      ? 'azure-devops'
+      : (this.currentUser?.providers?.[0] ?? 'azure-devops'),
+  );
+
+  selectProvider(provider: Provider): void {
+    if (!this.isAdmin()) {
+      return;
+    }
+
+    if (!this.currentUser?.providers.includes(provider)) {
+      return;
+    }
+
+    this.selectedProvider.set(provider);
+
+    console.log('[Workspace] Selected provider:', provider);
   }
 }

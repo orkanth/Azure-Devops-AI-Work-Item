@@ -1,9 +1,8 @@
-
 import { Routes } from '@angular/router';
 
 import { AppShellComponent } from './layout/components/app-shell/app-shell.component';
-import { LoginComponent } from './features/login/login.component'; 
-import { authGuard } from './core/auth/auth.guard';
+import { LoginComponent } from './features/login/login.component';
+import { authGuard, providerGuard } from './core/auth/auth.guard';
 
 export const appRoutes: Routes = [
   // Public login page
@@ -30,13 +29,15 @@ export const appRoutes: Routes = [
       },
       {
         path: 'work-items',
+        canActivate: [providerGuard],
+        data: {
+          provider: 'azure-devops',
+          pageTitle: 'Work Items',
+        },
         loadComponent: () =>
           import('./features/work-items/pages/work-items-page.component').then(
             (m) => m.WorkItemsPageComponent,
           ),
-        data: {
-          pageTitle: 'Work Items',
-        },
       },
       {
         path: 'documents',
@@ -66,9 +67,9 @@ export const appRoutes: Routes = [
     title: 'WorkBridge AI | AI Board Generator',
     data: { pageTitle: 'AI Board Generator' },
     loadComponent: () =>
-      import(
-        './features/generator/pages/generator-page.component'
-      ).then(({ GeneratorPageComponent }) => GeneratorPageComponent),
+      import('./features/generator/pages/generator-page.component').then(
+        ({ GeneratorPageComponent }) => GeneratorPageComponent,
+      ),
   },
 
   {
