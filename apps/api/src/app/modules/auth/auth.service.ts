@@ -2,58 +2,58 @@
 import {
   Injectable,
   UnauthorizedException,
-  InternalServerErrorException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
-
+import { Repository } from 'typeorm';
+import * as bcrypt from 'bcrypt'; 
+import { UserEntity } from '../users/entities/user.entity';
 @Injectable()
 export class AuthService {
   constructor(
     private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
+    @InjectRepository(UserEntity)
+    private readonly userRepository: Repository<UserEntity>,
   ) {}
 
   async login(email: string, password: string) {
-    const adminEmail =
-      this.configService.get<string>('ADMIN_EMAIL');
+    const user = await this.userRepository
+      .createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('LOWER(user.email) = LOWER(:email)', {
+        email: email.trim(),
+      })
+      .getOne();
 
-    const adminPassword =
-      this.configService.get<string>('ADMIN_PASSWORD');
-
-    if (!adminEmail || !adminPassword) {
-      throw new InternalServerErrorException(
-        'Admin credentials are not configured.',
-      );
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Invalid email or password.');
     }
 
-    const emailMatches =
-      email.trim().toLowerCase() === adminEmail.trim().toLowerCase();
+    const passwordMatches = await bcrypt.compare(
+      password,
+      user.passwordHash,
+    );
 
-    const passwordMatches = password === adminPassword;
-
-    if (!emailMatches || !passwordMatches) {
-      throw new UnauthorizedException(
-        'Invalid email or password.',
-      );
+    if (!passwordMatches) {
+      throw new UnauthorizedException('Invalid email or password.');
     }
-
-    const user = {
-      id: 1,
-      email: adminEmail,
-      name: 'Administrator',
-      role: 'Admin',
-    };
 
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,
       email: user.email,
       role: user.role,
+      providers: user.providers,
     });
 
     return {
       access_token: accessToken,
-      user,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        providers: user.providers,
+      },
     };
   }
 }

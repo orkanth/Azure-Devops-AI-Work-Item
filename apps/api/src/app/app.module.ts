@@ -10,7 +10,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { UsersModule } from './modules/users/users.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { AuthModule } from './modules/auth/auth.module';
-import { resolve } from 'path/win32';
+import { resolve } from 'node:path';
+
 @Module({
   imports: [
     ConfigModule.forRoot({

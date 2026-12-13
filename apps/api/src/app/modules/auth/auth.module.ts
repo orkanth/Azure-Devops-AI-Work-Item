@@ -1,13 +1,16 @@
 
 import { Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config'; 
+import { ConfigService } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
+import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthController } from './auth.controller';
-import { AuthService } from './auth.service';
-import { JwtModule } from '@nestjs/jwt';
+import { AuthService } from './auth.service'; 
+import { UserEntity } from '../users/entities/user.entity';
 
 @Module({
   imports: [
+    TypeOrmModule.forFeature([UserEntity]),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
@@ -19,14 +22,13 @@ import { JwtModule } from '@nestjs/jwt';
 
         return {
           secret,
-          signOptions: {
-            expiresIn: '8h',
-          },
+          signOptions: { expiresIn: '8h' },
         };
       },
     }),
   ],
   controllers: [AuthController],
   providers: [AuthService],
+  exports: [AuthService],
 })
 export class AuthModule {}

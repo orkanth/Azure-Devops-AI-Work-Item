@@ -19,9 +19,10 @@
     "build:api": "nest build api",
     "format": "prettier --write \"apps/**/*.{ts,html,css,json}\" \"docs/**/*.md\" \"*.json\"",
     "format:check": "prettier --check \"apps/**/*.{ts,html,css,json}\" \"docs/**/*.md\" \"*.json\"",
-    "db:migration:generate": "typeorm-ts-node-commonjs migration:generate",
-    "db:migration:run": "typeorm-ts-node-commonjs migration:run",
-    "db:migration:revert": "typeorm-ts-node-commonjs migration:revert"
+    "db:migration:generate": "node -r ts-node/register ./node_modules/typeorm/cli.js migration:generate",
+    "db:migration:run": "node -r ts-node/register ./node_modules/typeorm/cli.js migration:run",
+    "db:migration:revert": "node -r ts-node/register ./node_modules/typeorm/cli.js migration:revert",
+    "db:migration:show": "node -r ts-node/register ./node_modules/typeorm/cli.js migration:show"
   },
   "dependencies": {
     "@angular/animations": "20.3.34",
@@ -41,6 +42,7 @@
     "@nestjs/typeorm": "^11.0.3",
     "@primeuix/themes": "^1.2.5",
     "axios": "^1.6.0",
+    "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.4",
     "marked": "^18.4.0",
@@ -78,6 +80,7 @@
     "@swc/cli": "0.7.10",
     "@swc/helpers": "~0.5.18",
     "@tailwindcss/postcss": "^4.1.0",
+    "@types/bcrypt": "^6.0.0",
     "@types/express": "^5.0.6",
     "@types/jest": "~30.0.0",
     "@types/multer": "^2.3.0",
@@ -93,7 +96,7 @@
     "prettier": "~3.6.2",
     "tailwindcss": "^4.1.0",
     "ts-jest": "^29.4.7",
-    "ts-node": "10.9.1",
+    "ts-node": "^10.9.1",
     "typeorm-ts-node-commonjs": "^0.3.20",
     "typescript": "~5.9.0",
     "typescript-eslint": "^8.58.0",
