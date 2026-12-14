@@ -104,3 +104,227 @@ async def create_issue(
 
     finally:
         await client.close()
+
+
+async def update_issue(
+    issue_key: str,
+    summary: str | None = None,
+    description: str | None = None,
+    priority: str | None = None,
+    assignee_account_id: str | None = None,
+    labels: list[str] | None = None,
+    status: str | None = None,
+) -> dict:
+
+    issue_key = issue_key.strip().upper()
+
+    if not issue_key:
+        raise ValueError("Issue key is required.")
+
+    fields = {}
+
+    if summary is not None:
+        if not summary.strip():
+            raise ValueError("Summary cannot be empty.")
+        fields["summary"] = summary.strip()
+
+    if description is not None:
+        fields["description"] = {
+            "type": "doc",
+            "version": 1,
+            "content": [
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": description,
+                        }
+                    ],
+                }
+            ],
+        }
+
+    if priority is not None:
+        if not priority.strip():
+            raise ValueError("Priority cannot be empty.")
+        fields["priority"] = {"name": priority.strip()}
+
+    if assignee_account_id is not None:
+        if not assignee_account_id.strip():
+            raise ValueError("Assignee account ID cannot be empty.")
+        fields["assignee"] = {"accountId": assignee_account_id.strip()}
+
+    if labels is not None:
+        fields["labels"] = [label.strip() for label in labels if label.strip()]
+
+    if status is not None and not status.strip():
+        raise ValueError("Status cannot be empty.")
+
+    if not fields and status is None:
+        raise ValueError("At least one field must be provided for updating.")
+
+    client = JiraClient()
+
+    try:
+        # 1. Resolve the requested status to a valid Jira transition.
+        selected_transition = None
+
+        if status is not None:
+            transitions_result = await client.get_issue_transitions(issue_key)
+
+            available_transitions = transitions_result.get("transitions", [])
+
+            selected_transition = next(
+                (
+                    transition
+                    for transition in available_transitions
+                    if transition.get("to", {}).get("name", "").casefold()
+                    == status.strip().casefold()
+                ),
+                None,
+            )
+
+            if selected_transition is None:
+                available_statuses = [
+                    transition.get("to", {}).get("name")
+                    for transition in available_transitions
+                ]
+
+                available_statuses = [name for name in available_statuses if name]
+
+                raise ValueError(
+                    f"Cannot move {issue_key} to '{status}'. "
+                    f"Available destination statuses: "
+                    f"{', '.join(available_statuses) or 'None'}"
+                )
+
+        # 2. Update normal issue fields.
+        if fields:
+            await client.update_issue(issue_key, fields)
+
+        # 3. Execute the workflow transition.
+        if selected_transition:
+            await client.transition_issue(
+                issue_key,
+                selected_transition["id"],
+            )
+
+        updated_fields = list(fields.keys())
+
+        if selected_transition:
+            updated_fields.append("status")
+
+        return {
+            "success": True,
+            "issue_key": issue_key,
+            "updated_fields": updated_fields,
+            "status": (
+                selected_transition.get("to", {}).get("name")
+                if selected_transition
+                else None
+            ),
+            "message": f"Jira issue {issue_key} updated successfully.",
+        }
+
+    finally:
+        await client.close()
+
+
+async def bulk_delete_issues(
+    issue_keys: list[str],
+    confirm: bool = False,
+    send_notification: bool = False,
+) -> dict:
+
+    if not confirm:
+        raise ValueError(
+            "Bulk deletion requires explicit confirmation. "
+            "Set confirm=True to proceed."
+        )
+
+    if not issue_keys:
+        raise ValueError("At least one issue key is required.")
+
+    normalized_keys = list(
+        dict.fromkeys(key.strip().upper() for key in issue_keys if key and key.strip())
+    )
+
+    if not normalized_keys:
+        raise ValueError("No valid issue keys provided.")
+
+    if len(normalized_keys) > 1000:
+        raise ValueError("A maximum of 1000 issues can be deleted per request.")
+
+    client = JiraClient()
+
+    try:
+        result = await client.bulk_delete_issues(
+            issue_keys=normalized_keys,
+            send_notification=send_notification,
+        )
+
+        return {
+            "success": True,
+            "operation": "bulk_delete",
+            "issue_keys": normalized_keys,
+            "total_issues": len(normalized_keys),
+            "task_id": result.get("taskId"),
+            "status": "SUBMITTED",
+            "message": (
+                f"Bulk deletion submitted for " f"{len(normalized_keys)} Jira issues."
+            ),
+        }
+
+    finally:
+        await client.close()
+
+
+async def get_bulk_operation_status(task_id: str) -> dict:
+    if not task_id or not task_id.strip():
+        raise ValueError("Task ID is required.")
+
+    client = JiraClient()
+
+    try:
+        result = await client.get_bulk_operation_status(task_id.strip())
+
+        return {
+            "success": True,
+            "task_id": task_id,
+            "operation_status": result,
+        }
+    finally:
+        await client.close()
+
+
+async def delete_issue(
+    issue_key: str,
+    confirm: bool = False,
+) -> dict:
+
+    issue_key = issue_key.strip().upper()
+
+    if not issue_key:
+        raise ValueError("Issue key is required.")
+
+    if not confirm:
+        raise ValueError(
+            "Issue deletion requires explicit confirmation. "
+            "Set confirm=True to proceed."
+        )
+
+    client = JiraClient()
+
+    try:
+        await client.delete_issue(issue_key)
+
+        return {
+            "success": True,
+            "operation": "delete",
+            "issue_key": issue_key,
+            "message": f"Jira issue {issue_key} deleted successfully.",
+        }
+
+    finally:
+        await client.close()

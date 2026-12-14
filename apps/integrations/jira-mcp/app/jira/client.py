@@ -100,5 +100,57 @@ class JiraClient:
         response.raise_for_status()
         return response.json()
 
+    async def update_issue(
+        self,
+        issue_key: str,
+        fields: dict,
+    ) -> None:
+        response = await self.client.put(
+            f"/rest/api/3/issue/{issue_key}",
+            json={"fields": fields},
+        )
+        response.raise_for_status()
+
+    async def get_issue_transitions(self, issue_key: str) -> dict:
+        response = await self.client.get(f"/rest/api/3/issue/{issue_key}/transitions")
+        response.raise_for_status()
+        return response.json()
+
+    async def transition_issue(
+        self,
+        issue_key: str,
+        transition_id: str,
+    ) -> None:
+        response = await self.client.post(
+            f"/rest/api/3/issue/{issue_key}/transitions",
+            json={"transition": {"id": transition_id}},
+        )
+        response.raise_for_status()
+
+    async def bulk_delete_issues(
+        self,
+        issue_keys: list[str],
+        send_notification: bool = False,
+    ) -> dict:
+        response = await self.client.post(
+            "/rest/api/3/bulk/issues/delete",
+            json={
+                "selectedIssueIdsOrKeys": issue_keys,
+                "sendBulkNotification": send_notification,
+            },
+        )
+
+        response.raise_for_status()
+        return response.json()
+
+    async def get_bulk_operation_status(self, task_id: str) -> dict:
+        response = await self.client.get(f"/rest/api/3/bulk/queue/{task_id}")
+        response.raise_for_status()
+        return response.json()
+
+    async def delete_issue(self, issue_key: str) -> None:
+        response = await self.client.delete(f"/rest/api/3/issue/{issue_key}")
+        response.raise_for_status()
+
     async def close(self):
         await self.client.aclose()

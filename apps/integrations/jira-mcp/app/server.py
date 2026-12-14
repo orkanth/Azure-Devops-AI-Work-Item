@@ -1,7 +1,15 @@
 from fastmcp import FastMCP
 
 from app.tools.project_tools import get_current_user, get_project
-from app.tools.issue_tools import search_issues, get_issue, create_issue
+from app.tools.issue_tools import (
+    bulk_delete_issues,
+    delete_issue,
+    get_bulk_operation_status,
+    search_issues,
+    get_issue,
+    create_issue,
+    update_issue,
+)
 
 mcp = FastMCP("jira-work-items")
 
@@ -51,6 +59,63 @@ async def jira_create_issue(
         summary=summary,
         issue_type=issue_type,
         description=description,
+    )
+
+
+@mcp.tool()
+async def jira_update_issue(
+    issue_key: str,
+    summary: str | None = None,
+    description: str | None = None,
+    priority: str | None = None,
+    assignee_account_id: str | None = None,
+    labels: list[str] | None = None,
+    status: str | None = None,
+) -> dict:
+    """Update an existing Jira issue."""
+    return await update_issue(
+        issue_key=issue_key,
+        summary=summary,
+        description=description,
+        priority=priority,
+        assignee_account_id=assignee_account_id,
+        labels=labels,
+        status=status,
+    )
+
+
+@mcp.tool()
+async def jira_bulk_delete_issues(
+    issue_keys: list[str],
+    confirm: bool = False,
+    send_notification: bool = False,
+) -> dict:
+    """Permanently delete multiple Jira issues by explicit issue keys.
+
+    Requires confirm=True because deletion is irreversible.
+    """
+    return await bulk_delete_issues(
+        issue_keys=issue_keys,
+        confirm=confirm,
+        send_notification=send_notification,
+    )
+
+
+@mcp.tool()
+async def jira_get_bulk_operation_status(task_id: str) -> dict:
+    """Check the status of a Jira bulk operation."""
+    return await get_bulk_operation_status(task_id)
+
+
+@mcp.tool()
+async def jira_delete_issue(
+    issue_key: str,
+    confirm: bool = False,
+) -> dict:
+    """Permanently delete a single Jira issue."""
+    return await delete_issue(
+        issue_key=issue_key,
+        confirm=confirm,
     )
 
 
