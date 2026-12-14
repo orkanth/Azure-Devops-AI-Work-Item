@@ -29,7 +29,7 @@ async def main():
 
         issue = await client.call_tool(
             "jira_get_issue",
-            {"issue_key": "KAN-3"},
+            {"issue_key": "KAN-5"},
         )
 
         print("\n========== JIRA GET ISSUE RESULT ==========")
