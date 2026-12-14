@@ -154,3 +154,68 @@ class JiraClient:
 
     async def close(self):
         await self.client.aclose()
+
+    async def add_comment(
+        self,
+        issue_key: str,
+        comment: str,
+    ) -> dict:
+        response = await self.client.post(
+            f"/rest/api/3/issue/{issue_key}/comment",
+            json={
+                "body": {
+                    "type": "doc",
+                    "version": 1,
+                    "content": [
+                        {
+                            "type": "paragraph",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": comment,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def get_comments(
+        self,
+        issue_key: str,
+        start_at: int = 0,
+        max_results: int = 50,
+    ) -> dict:
+        response = await self.client.get(
+            f"/rest/api/3/issue/{issue_key}/comment",
+            params={
+                "startAt": start_at,
+                "maxResults": max_results,
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def search_users(
+        self,
+        query: str,
+        max_results: int = 50,
+    ) -> list[dict]:
+        if not query or not query.strip():
+            raise ValueError("User search query is required.")
+
+        if not 1 <= max_results <= 100:
+            raise ValueError("max_results must be between 1 and 100.")
+
+        response = await self.client.get(
+            "/rest/api/3/user/search",
+            params={
+                "query": query.strip(),
+                "maxResults": max_results,
+            },
+        )
+        response.raise_for_status()
+        return response.json()

@@ -119,4 +119,15 @@ export class JiraMcpService implements OnModuleDestroy {
       project_key: projectKey,
     });
   }
+
+  async listTools() {
+    const client = await this.getClient();
+    const result = await client.listTools();
+
+    return result.tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+    }));
+  }
 }

@@ -33,6 +33,30 @@ async function bootstrap() {
 
   Logger.log(`Working directory: ${process.cwd()}`);
   Logger.log(`PORT loaded: ${JSON.stringify(process.env.PORT)}`);
+ 
+
+  try {
+    // Verify Jira connection
+    const connection = await jiraMcpService.testConnection();
+
+    console.log('JIRA CONNECTION:', connection);
+
+    // Discover available Jira MCP tools
+    const tools = await jiraMcpService.listTools();
+
+    console.log('\n========== AVAILABLE JIRA MCP TOOLS ==========');
+
+    console.log(
+      tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+      })),
+    );
+
+    console.log('Total Jira MCP Tools:', tools.length);
+  } catch (error) {
+    console.error('JIRA MCP TEST FAILED:', error);
+  }
   app.enableCors({
     origin: ['http://localhost:4200', 'http://127.0.0.1:4200'],
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

@@ -1,10 +1,13 @@
 from fastmcp import FastMCP
 
 from app.tools.project_tools import get_current_user, get_project
+from app.tools.user_tools import search_users
 from app.tools.issue_tools import (
+    add_comment,
     bulk_delete_issues,
     delete_issue,
     get_bulk_operation_status,
+    get_comments,
     search_issues,
     get_issue,
     create_issue,
@@ -116,6 +119,44 @@ async def jira_delete_issue(
     return await delete_issue(
         issue_key=issue_key,
         confirm=confirm,
+    )
+
+
+@mcp.tool()
+async def jira_add_comment(
+    issue_key: str,
+    comment: str,
+) -> dict:
+    """Add a comment to a Jira issue."""
+    return await add_comment(
+        issue_key=issue_key,
+        comment=comment,
+    )
+
+
+@mcp.tool()
+async def jira_get_comments(
+    issue_key: str,
+    start_at: int = 0,
+    max_results: int = 50,
+) -> dict:
+    """Retrieve comments from a Jira issue."""
+    return await get_comments(
+        issue_key=issue_key,
+        start_at=start_at,
+        max_results=max_results,
+    )
+
+
+@mcp.tool()
+async def jira_search_users(
+    query: str,
+    max_results: int = 50,
+) -> dict:
+    """Search Jira users by display name or email."""
+    return await search_users(
+        query=query,
+        max_results=max_results,
     )
 
 

@@ -38,6 +38,19 @@ async def search_issues(
                     .get("issuetype", {})
                     .get("name"),
                     "status": issue.get("fields", {}).get("status", {}).get("name"),
+                    "assignee": (
+                        {
+                            "account_id": issue.get("fields", {})
+                            .get("assignee", {})
+                            .get("accountId"),
+                            "display_name": issue.get("fields", {})
+                            .get("assignee", {})
+                            .get("displayName"),
+                        }
+                        if issue.get("fields", {}).get("assignee")
+                        else None
+                    ),
+                    "priority": issue.get("fields", {}).get("priority", {}).get("name"),
                 }
                 for issue in issues
             ],
@@ -324,6 +337,88 @@ async def delete_issue(
             "operation": "delete",
             "issue_key": issue_key,
             "message": f"Jira issue {issue_key} deleted successfully.",
+        }
+
+    finally:
+        await client.close()
+
+
+async def add_comment(
+    issue_key: str,
+    comment: str,
+) -> dict:
+    issue_key = issue_key.strip().upper()
+
+    if not issue_key:
+        raise ValueError("Issue key is required.")
+
+    if not comment or not comment.strip():
+        raise ValueError("Comment cannot be empty.")
+
+    client = JiraClient()
+
+    try:
+        result = await client.add_comment(
+            issue_key=issue_key,
+            comment=comment.strip(),
+        )
+
+        return {
+            "success": True,
+            "issue_key": issue_key,
+            "comment_id": result.get("id"),
+            "author": result.get("author", {}).get("displayName"),
+            "created": result.get("created"),
+            "message": f"Comment added successfully to {issue_key}.",
+        }
+
+    finally:
+        await client.close()
+
+
+async def get_comments(
+    issue_key: str,
+    start_at: int = 0,
+    max_results: int = 50,
+) -> dict:
+    issue_key = issue_key.strip().upper()
+
+    if not issue_key:
+        raise ValueError("Issue key is required.")
+
+    if start_at < 0:
+        raise ValueError("start_at cannot be negative.")
+
+    if not 1 <= max_results <= 100:
+        raise ValueError("max_results must be between 1 and 100.")
+
+    client = JiraClient()
+
+    try:
+        result = await client.get_comments(
+            issue_key=issue_key,
+            start_at=start_at,
+            max_results=max_results,
+        )
+
+        comments = [
+            {
+                "id": item.get("id"),
+                "body": item.get("body"),
+                "author": item.get("author", {}).get("displayName"),
+                "created": item.get("created"),
+                "updated": item.get("updated"),
+            }
+            for item in result.get("comments", [])
+        ]
+
+        return {
+            "success": True,
+            "issue_key": issue_key,
+            "total": result.get("total", 0),
+            "start_at": result.get("startAt", start_at),
+            "max_results": result.get("maxResults", max_results),
+            "comments": comments,
         }
 
     finally:
