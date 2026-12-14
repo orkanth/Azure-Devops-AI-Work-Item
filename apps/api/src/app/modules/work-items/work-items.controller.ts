@@ -22,7 +22,12 @@ import { PublishGeneratedWorkItemsDto } from './dto/publish-generated-work-items
 import { AzureDevOpsMcpAdapter } from '../azure-devops-mcp-adapter/azure-devops-mcp-adapter.service';
 import { AzureDevOpsMcpService } from '../azure-devops-mcp/azure-devops-mcp.service';
 import { BulkDeleteWorkItemsDto } from './dto/bulk-delete-work-items.dto';
+import { UseGuards } from '@nestjs/common';
+import { ProviderGuard } from '../auth/guards/provider.guard';
+import { RequireProvider } from '../auth/decorators/require-provider.decorator';
 @Controller('work-items')
+@UseGuards(ProviderGuard)
+@RequireProvider('azure-devops') 
 export class WorkItemsController {
   constructor(
     private readonly workItemsService: WorkItemsService,

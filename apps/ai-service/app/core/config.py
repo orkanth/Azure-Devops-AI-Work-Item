@@ -30,7 +30,9 @@ class Settings(BaseSettings):
 
     # NestJS API configuration
     nestjs_api_url: str = "http://localhost:3000/api"
-    nestjs_api_key: str = ""
+    nestjs_api_key: str = (
+        "dltMkn12dMtXkXiJF-nAabUHO5xv3Qnc-5JB-cJSOHB4zv9atOur4QD9OyvvPpVY"
+    )
     nestjs_publish_timeout: int = 120
 
 

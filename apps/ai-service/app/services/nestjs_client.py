@@ -1,6 +1,12 @@
 import httpx
 
 from app.core.config import settings
+from contextvars import ContextVar, Token
+
+_authorization_context: ContextVar[str | None] = ContextVar(
+    "nestjs_authorization",
+    default=None,
+)
 
 
 class NestJSClient:
@@ -32,7 +38,10 @@ class NestJSClient:
         page_size = 200
         all_items: list[dict] = []
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
 
             while True:
                 params = {
@@ -84,7 +93,10 @@ class NestJSClient:
     async def get_work_item_by_id(self, work_item_id: int) -> dict | None:
         url = f"{settings.nestjs_api_url}/work-items/{work_item_id}"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.get(url)
 
             # A 404 means the work item does not exist.
@@ -103,7 +115,10 @@ class NestJSClient:
     ) -> dict:
         url = f"{settings.nestjs_api_url}/work-items/" f"{work_item_id}/assignment"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.patch(
                 url,
                 json={"assignedTo": assigned_to},
@@ -118,7 +133,10 @@ class NestJSClient:
     ) -> dict:
         url = f"{settings.nestjs_api_url}/work-items/" f"{work_item_id}"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.patch(
                 url,
                 json=updates,
@@ -131,7 +149,10 @@ class NestJSClient:
 
         params = {"name": name}
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.get(url, params=params)
             response.raise_for_status()
             return response.json()
@@ -139,7 +160,10 @@ class NestJSClient:
     async def claim_ingestion_job(self) -> dict | None:
         url = f"{settings.nestjs_api_url}/documents/ingestion-jobs/claim"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_internal_headers(),
+        ) as client:
             response = await client.post(url)
             response.raise_for_status()
             data = response.json()
@@ -158,9 +182,12 @@ class NestJSClient:
         return response.json()
 
     async def get_document_content(self, document_id: str) -> bytes:
-        url = f"{settings.nestjs_api_url}/documents/" f"{document_id}/content"
+        url = f"{settings.nestjs_api_url}/documents/{document_id}/content"
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(
+            timeout=60.0,
+            headers=self._get_internal_headers(),
+        ) as client:
             response = await client.get(url)
             response.raise_for_status()
             return response.content
@@ -170,7 +197,10 @@ class NestJSClient:
             f"{settings.nestjs_api_url}/documents/" f"ingestion-jobs/{job_id}/complete"
         )
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_internal_headers(),
+        ) as client:
             response = await client.post(url)
             response.raise_for_status()
             return response.json()
@@ -182,7 +212,10 @@ class NestJSClient:
     ) -> dict:
         url = f"{settings.nestjs_api_url}/documents/" f"ingestion-jobs/{job_id}/fail"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_internal_headers(),
+        ) as client:
             response = await client.post(
                 url,
                 json={"errorMessage": error_message[:4000]},
@@ -198,7 +231,10 @@ class NestJSClient:
 
         url = f"{settings.nestjs_api_url}/work-items/{work_item_id}"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.request(
                 "DELETE",
                 url,
@@ -213,7 +249,10 @@ class NestJSClient:
     ) -> list[dict]:
         url = f"{settings.nestjs_api_url}/documents"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.get(
                 url,
                 params={"project_id": project_id},
@@ -227,7 +266,10 @@ class NestJSClient:
     ) -> dict | None:
         url = f"{settings.nestjs_api_url}/documents/{document_id}"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.get(url)
 
             if response.status_code == 404:
@@ -243,7 +285,10 @@ class NestJSClient:
     ) -> dict:
         url = f"{settings.nestjs_api_url}/documents/{document_id}"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.delete(
                 url,
                 params={"project_id": project_id},
@@ -257,10 +302,33 @@ class NestJSClient:
     ) -> dict:
         url = f"{settings.nestjs_api_url}/documents/{document_id}/versions/activate"
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
             response = await client.post(url)
             response.raise_for_status()
             return response.json()
+
+    def set_authorization(self, authorization: str | None) -> Token:
+        return _authorization_context.set(authorization)
+
+    def reset_authorization(self, token: Token) -> None:
+        _authorization_context.reset(token)
+
+    def _get_headers(self) -> dict[str, str]:
+        authorization = _authorization_context.get()
+
+        if not authorization:
+            return {}
+
+        return {"Authorization": authorization}
+
+    def _get_internal_headers(self) -> dict[str, str]:
+        if not settings.nestjs_api_key:
+            raise RuntimeError("NESTJS_API_KEY is not configured.")
+
+        return {"X-Internal-API-Key": settings.nestjs_api_key}
 
 
 nestjs_client = NestJSClient()

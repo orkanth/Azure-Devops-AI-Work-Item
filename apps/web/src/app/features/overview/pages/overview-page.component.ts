@@ -96,7 +96,18 @@ export class OverviewPageComponent implements OnInit {
   deleteAcknowledged = false;
   ngOnInit(): void {
     if (this.selectedProvider() === 'azure-devops') {
-      this.loadDashboardSummary();
+      void this.loadAzureDashboard();
+    }
+  }
+
+  private async loadAzureDashboard(): Promise<void> {
+    try {
+      await Promise.all([
+        this.workItemStore.refresh(),
+        this.loadDashboardSummary(),
+      ]);
+    } catch (error) {
+      console.error('Failed to load Azure DevOps dashboard:', error);
     }
   }
   private async loadDashboardSummary(): Promise<void> {

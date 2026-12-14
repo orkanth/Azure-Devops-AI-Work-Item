@@ -1,4 +1,3 @@
-
 import {
   BadGatewayException,
   Injectable,
@@ -28,7 +27,10 @@ export interface ChatResponse {
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
 
-  async sendMessage(dto: ChatRequestDto): Promise<ChatResponse> {
+  async sendMessage(
+    dto: ChatRequestDto,
+    authorization: string,
+  ): Promise<ChatResponse> {
     const aiServiceUrl = (
       process.env.AI_SERVICE_URL || 'http://localhost:8000'
     ).replace(/\/+$/, '');
@@ -38,6 +40,7 @@ export class ChatService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: authorization,
         },
         body: JSON.stringify({
           question: dto.question,

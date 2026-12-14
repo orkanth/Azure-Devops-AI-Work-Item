@@ -21,6 +21,7 @@ import { CreateDocumentDto } from './dto/create-document.dto';
 import { DocumentsService } from './documents.service';
 import { FindIngestionJobsDto } from './dto/find-ingestion-jobs.dto';
 import { AskDocumentQuestionDto } from './dto/ask-document-question.dto';
+import { InternalService } from '../auth/decorators/internal-service.decorator';
 
 @Controller('documents')
 export class DocumentsController {
@@ -50,6 +51,8 @@ export class DocumentsController {
     return this.documentsService.findIngestionJobs(dto);
   }
 
+  // Internal worker authentication required
+  @InternalService()
   @Post('ingestion-jobs/claim')
   @HttpCode(HttpStatus.OK)
   async claimNextIngestionJob() {
@@ -57,19 +60,20 @@ export class DocumentsController {
     return { job };
   }
 
+  // Internal worker authentication required
+  @InternalService()
   @Post('ingestion-jobs/:jobId/complete')
   completeIngestionJob(@Param('jobId', ParseUUIDPipe) jobId: string) {
     return this.documentsService.completeIngestionJob(jobId);
   }
 
+  // Internal worker authentication required
+  @InternalService()
   @Post('ingestion-jobs/:jobId/fail')
   failIngestionJob(
     @Param('jobId', ParseUUIDPipe) jobId: string,
     @Body('errorMessage') errorMessage: string,
   ) {
-    console.log('Job ID:', jobId);
-    console.log('Error message:', errorMessage);
-
     return this.documentsService.failIngestionJob(jobId, errorMessage);
   }
 
@@ -83,6 +87,7 @@ export class DocumentsController {
     return this.documentsService.askQuestion(dto);
   }
 
+  @InternalService()
   @Get(':documentId/content')
   @Header('Cache-Control', 'no-store')
   async getDocumentContent(
@@ -119,6 +124,7 @@ export class DocumentsController {
   findByProjectId(@Query('project_id') projectId: string) {
     return this.documentsService.findByProjectId(projectId);
   }
+
   @Delete(':documentId')
   @HttpCode(HttpStatus.OK)
   deleteDocument(

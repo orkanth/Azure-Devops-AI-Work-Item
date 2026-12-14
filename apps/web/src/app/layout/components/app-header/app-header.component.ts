@@ -1,4 +1,3 @@
-
 import { CommonModule } from '@angular/common';
 import { Component, inject, Input, OnInit, signal } from '@angular/core';
 import { Router } from '@angular/router';
@@ -27,15 +26,21 @@ export class AppHeaderComponent implements OnInit {
   readonly apiStatus = signal<'checking' | 'online' | 'offline'>('checking');
   readonly apiError = signal('');
 
-  readonly currentUser = this.getCurrentUser();
+  get currentUser(): CurrentUser | null {
+    return this.getCurrentUser();
+  }
 
-  readonly userName = this.currentUser?.name || 'Administrator';
+  get userName(): string {
+    return this.currentUser?.name || 'User';
+  }
 
-  readonly userEmail =
-    this.currentUser?.email || 'admin@workbridge.ai';
+  get userEmail(): string {
+    return this.currentUser?.email || '';
+  }
 
-  readonly userInitials = this.getInitials(this.userName);
-
+  get userInitials(): string {
+    return this.getInitials(this.userName);
+  }
   ngOnInit(): void {
     this.checkApiConnection();
   }
@@ -61,7 +66,7 @@ export class AppHeaderComponent implements OnInit {
   private getCurrentUser(): CurrentUser | null {
     try {
       const user = sessionStorage.getItem('current_user');
-      return user ? JSON.parse(user) as CurrentUser : null;
+      return user ? (JSON.parse(user) as CurrentUser) : null;
     } catch {
       return null;
     }

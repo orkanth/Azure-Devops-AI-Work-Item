@@ -9,6 +9,7 @@ from app.agents.rag.agent import RAGAgent
 from app.graph.workflow import build_workflow
 from app.agents.generation.agent import GenerationAgent
 from app.agents.documents.agents import DocumentsAgent
+from app.services.nestjs_client import nestjs_client
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ class ChatService:
         conversation_id: str | None = None,
         provider: str = "azure_devops",
         project_id: str | None = None,
+        authorization: str | None = None,
     ) -> dict[str, Any]:
         """Execute a user request using the LangGraph workflow."""
 
@@ -58,7 +60,6 @@ class ChatService:
             if not isinstance(project_id, str) or not project_id.strip():
                 raise ValueError("Project ID cannot be empty.")
 
-        # Generate a new conversation ID when one isn't supplied.
         conversation_id = conversation_id.strip() if conversation_id else str(uuid4())
 
         input_state = {
@@ -75,6 +76,8 @@ class ChatService:
                 "thread_id": conversation_id,
             }
         }
+
+        auth_context = nestjs_client.set_authorization(authorization)
 
         try:
             result = await self.workflow.ainvoke(
@@ -109,3 +112,6 @@ class ChatService:
                 conversation_id,
             )
             raise
+
+        finally:
+            nestjs_client.reset_authorization(auth_context)

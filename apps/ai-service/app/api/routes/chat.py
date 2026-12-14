@@ -37,16 +37,19 @@ async def chat(
     request: ChatRequest,
     http_request: Request,
 ):
-    """Process a natural-language DevFlow AI request."""
+    """Process a natural-language request."""
 
     try:
         service = http_request.app.state.chat_service
+
+        authorization = http_request.headers.get("authorization")
 
         result = await service.chat(
             question=request.question,
             conversation_id=request.conversation_id,
             provider=request.provider,
             project_id=request.project_id,
+            authorization=authorization,
         )
 
         return result
