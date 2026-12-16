@@ -157,6 +157,43 @@ class NestJSClient:
             response.raise_for_status()
             return response.json()
 
+    async def list_jira_tools(self) -> list[dict]:
+        """Retrieve available Jira MCP tools through NestJS."""
+        url = f"{settings.nestjs_api_url}/jira/tools"
+
+        async with httpx.AsyncClient(
+            timeout=30.0,
+            headers=self._get_headers(),
+        ) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+            return response.json()
+
+    async def call_jira_tool(
+        self,
+        tool_name: str,
+        arguments: dict | None = None,
+    ) -> dict:
+        """Execute a Jira MCP tool through the authenticated NestJS API."""
+
+        if not tool_name.startswith("jira_"):
+            raise ValueError("Only Jira MCP tools are allowed.")
+
+        url = f"{settings.nestjs_api_url}/jira/tools/call"
+
+        payload = {
+            "toolName": tool_name,
+            "arguments": arguments or {},
+        }
+
+        async with httpx.AsyncClient(
+            timeout=60.0,
+            headers=self._get_headers(),
+        ) as client:
+            response = await client.post(url, json=payload)
+            response.raise_for_status()
+            return response.json()
+
     async def claim_ingestion_job(self) -> dict | None:
         url = f"{settings.nestjs_api_url}/documents/ingestion-jobs/claim"
 

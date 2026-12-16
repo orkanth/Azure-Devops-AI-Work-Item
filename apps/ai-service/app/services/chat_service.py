@@ -10,6 +10,7 @@ from app.graph.workflow import build_workflow
 from app.agents.generation.agent import GenerationAgent
 from app.agents.documents.agents import DocumentsAgent
 from app.services.nestjs_client import nestjs_client
+from app.agents.jira.agent import JiraAgent
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ class ChatService:
         self.rag_agent = RAGAgent()
         self.generation_agent = GenerationAgent()
         self.documents_agent = DocumentsAgent()
+        self.jira_agent = JiraAgent()
 
         self.workflow = build_workflow(
             supervisor_agent=self.supervisor_agent,
@@ -34,6 +36,7 @@ class ChatService:
             rag_agent=self.rag_agent,
             generation_agent=self.generation_agent,
             documents_agent=self.documents_agent,
+            jira_agent=self.jira_agent,
             checkpointer=checkpointer,
         )
 
@@ -43,7 +46,7 @@ class ChatService:
         self,
         question: str,
         conversation_id: str | None = None,
-        provider: str = "azure_devops",
+        provider: str | None = None,
         project_id: str | None = None,
         authorization: str | None = None,
     ) -> dict[str, Any]:
@@ -91,6 +94,8 @@ class ChatService:
                 "agent_response": result.get("agent_response", ""),
                 "intent": result.get("intent"),
                 "work_item_intent": result.get("work_item_intent"),
+                "jira_intent": result.get("jira_intent"),
+                "pending_operation": result.get("pending_operation"),
                 "proposal": result.get("proposal"),
                 "publish_id": result.get("publish_id"),
                 "publishing_result": result.get("publishing_result"),

@@ -1,7 +1,5 @@
 from typing import Any
 
-from langgraph import graph
-from langgraph.graph import END, StateGraph
 
 from app.graph.state import DevFlowState
 from app.graph.nodes import create_graph_nodes
@@ -20,6 +18,7 @@ def build_workflow(
     rag_agent: Any,
     generation_agent: Any | None = None,
     documents_agent: Any | None = None,
+    jira_agent: Any | None = None,
     checkpointer: Any | None = None,
 ):
     """
@@ -33,7 +32,10 @@ def build_workflow(
         rag_agent=rag_agent,
         generation_agent=generation_agent,
         documents_agent=documents_agent,
+        jira_agent=jira_agent,
     )
+    if jira_agent is not None and "jira" not in nodes:
+        raise ValueError("Jira node is missing from create_graph_nodes().")
 
     logger.info("Registered graph nodes: %s", list(nodes.keys()))
 
@@ -62,6 +64,7 @@ def build_workflow(
             "rag": "rag",
             "generation": "generation",
             "documents": "documents",
+            "jira": "jira",
             "response": "response",
         },
     )
@@ -72,6 +75,7 @@ def build_workflow(
     graph.add_edge("rag", END)
     graph.add_edge("documents", END)
     graph.add_edge("generation", END)
+    graph.add_edge("jira", END)
 
     # Save clarification/error responses before finishing.
     graph.add_edge("response", END)

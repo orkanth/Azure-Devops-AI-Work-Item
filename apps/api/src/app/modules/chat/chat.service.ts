@@ -30,7 +30,20 @@ export class ChatService {
   async sendMessage(
     dto: ChatRequestDto,
     authorization: string,
+    user: {
+      id: number;
+      email: string;
+      name: string;
+      role: string;
+      providers: string[];
+    },
   ): Promise<ChatResponse> {
+    const allowedProviders = (user.providers ?? []).filter((provider) =>
+      ['azure-devops', 'jira'].includes(provider),
+    );
+
+    const provider = allowedProviders.length === 1 ? allowedProviders[0] : null;
+
     const aiServiceUrl = (
       process.env.AI_SERVICE_URL || 'http://localhost:8000'
     ).replace(/\/+$/, '');
@@ -46,6 +59,7 @@ export class ChatService {
           question: dto.question,
           conversation_id: dto.conversation_id,
           project_id: dto.project_id,
+          provider,
         }),
         signal: AbortSignal.timeout(120000),
       });

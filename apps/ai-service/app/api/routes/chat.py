@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -7,7 +9,7 @@ router = APIRouter()
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1)
     conversation_id: str | None = None
-    provider: str = "azure_devops"
+    provider: Literal["azure-devops", "jira"] | None = None
     project_id: str | None = None
 
 

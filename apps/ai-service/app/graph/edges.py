@@ -8,6 +8,7 @@ AGENT_ROUTES = {
     "rag": "rag",
     "generation": "generation",
     "documents": "documents",
+    "jira": "jira",
 }
 
 

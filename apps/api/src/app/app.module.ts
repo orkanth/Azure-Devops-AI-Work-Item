@@ -11,8 +11,8 @@ import { UsersModule } from './modules/users/users.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { resolve } from 'node:path';
-import { PassportModule } from '@nestjs/passport'; 
-import { JiraMcpModule } from './modules/jira-mcp/jira-mcp.module';
+import { PassportModule } from '@nestjs/passport';  
+import { JiraModule } from './modules/jira/jira.module';
 
 @Module({
   imports: [
@@ -41,8 +41,8 @@ import { JiraMcpModule } from './modules/jira-mcp/jira-mcp.module';
     GenerationModule,
     DocumentsModule,
     UsersModule,
-    ChatModule,
-    JiraMcpModule,
+    ChatModule, 
+    JiraModule,
     PassportModule.register({
       defaultStrategy: 'jwt',
     }),

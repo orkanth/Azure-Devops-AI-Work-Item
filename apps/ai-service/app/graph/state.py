@@ -11,7 +11,13 @@ class PendingOperation(TypedDict, total=False):
     project_id: str
     work_item_id: int
     work_item_ids: list[int]
+
+    # Jira deletion confirmation
+    issue_key: str
+    issue_keys: list[str]
+
     message: str
+    jira_intent: str | None
 
 
 class DevFlowState(TypedDict, total=False):
@@ -27,6 +33,9 @@ class DevFlowState(TypedDict, total=False):
     # Supervisor routing
     intent: str
     next_agent: str
+
+    # Jira request interpretation
+    jira_intent: str | None
 
     # Work-item request interpretation
     work_item_intent: str
