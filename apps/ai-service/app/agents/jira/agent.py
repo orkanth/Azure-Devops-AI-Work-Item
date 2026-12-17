@@ -525,17 +525,27 @@ class JiraAgent:
 
         if state.get("confirmation_action") == "confirm":
             result = await self.execute_confirmed_delete(state)
-
         else:
             result = await self.execute(
                 question=state.get("question", ""),
                 messages=state.get("messages", []),
             )
 
+        # FastAPI ChatResponse expects tool_results to always be a list.
+        tool_results = result.get("data", result.get("tool_results"))
+
+        if tool_results is None:
+            tool_results = []
+        elif not isinstance(tool_results, list):
+            tool_results = [tool_results]
+
         return {
             "jira_intent": result.get("intent"),
-            "tool_results": result.get("data", result.get("tool_results")),
-            "agent_response": result.get("message", "Jira operation completed."),
+            "tool_results": tool_results,
+            "agent_response": result.get(
+                "message",
+                "Jira operation completed.",
+            ),
             "status": result.get("status", "error"),
             "error": (
                 result.get("message") if result.get("status") == "error" else None

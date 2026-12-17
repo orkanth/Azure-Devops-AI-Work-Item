@@ -31,7 +31,7 @@ import {
   GeneratedWorkItem,
   PublishedWorkItem,
 } from '../models/chat.model';
-
+import { DatePipe } from '@angular/common';
 type Provider = 'azure-devops' | 'jira';
 
 interface CurrentUser {
@@ -49,6 +49,7 @@ interface CurrentUser {
     OverviewStatsComponent,
     PromptComposerComponent,
     WorkItemTableComponent,
+    DatePipe
   ],
   templateUrl: './overview-page.component.html',
   styleUrl: './overview-page.component.css',

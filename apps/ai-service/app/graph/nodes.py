@@ -193,7 +193,7 @@ async def initialize_request_node(
 ) -> dict[str, Any]:
     return {
         "intent": "",
-        "jira_intent": None, 
+        "jira_intent": None,
         "next_agent": "",
         "work_item_intent": None,
         "filters": {},
@@ -288,17 +288,12 @@ def create_graph_nodes(
                     }
 
                 pending_keys = [
-                    key.strip().upper()
-                    for key in pending_keys
-                    if isinstance(key, str)
+                    key.strip().upper() for key in pending_keys if isinstance(key, str)
                 ]
 
-                if (
-                    len(pending_keys) == 0
-                    or any(
-                        not re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", key)
-                        for key in pending_keys
-                    )
+                if len(pending_keys) == 0 or any(
+                    not re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", key)
+                    for key in pending_keys
                 ):
                     return {
                         "next_agent": "clarification",
@@ -461,111 +456,8 @@ def create_graph_nodes(
                 }
 
             # -------------------------------------------------
-            # JIRA ISSUE DELETION CONFIRMATION
-            # -------------------------------------------------
-            if operation == "jira_delete":
-
-                pending_keys = pending.get("issue_keys")
-
-                if (
-                    not isinstance(pending_keys, list)
-                    or not pending_keys
-                    or any(
-                        not isinstance(key, str)
-                        or not re.fullmatch(
-                            r"[A-Z][A-Z0-9_]*-\d+",
-                            key.strip().upper(),
-                        )
-                        for key in pending_keys
-                    )
-                ):
-                    return {
-                        "next_agent": "clarification",
-                        "intent": "clarification",
-                        "status": "error",
-                        "agent_response": (
-                            "The pending Jira deletion contains invalid issue keys. "
-                            "Please request the deletion preview again."
-                        ),
-                        "pending_operation": None,
-                        "confirmation_action": None,
-                        "error": "Invalid pending Jira issue keys.",
-                    }
-
-                pending_keys = list(
-                    dict.fromkeys(key.strip().upper() for key in pending_keys)
-                )
-
-                if command_ids is not None and {
-                    key.upper() for key in command_ids
-                } != set(pending_keys):
-                    return {
-                        "next_agent": "clarification",
-                        "intent": "clarification",
-                        "status": "needs_clarification",
-                        "agent_response": (
-                            "The confirmation issue keys do not match "
-                            "the pending Jira deletion. Please confirm "
-                            "the correct Jira issue keys."
-                        ),
-                        "confirmation_action": None,
-                        "error": None,
-                    }
-
-                if action == "cancel":
-                    logger.info(
-                        "Jira deletion cancelled for issues: %s",
-                        pending_keys,
-                    )
-
-                    return {
-                        "next_agent": "clarification",
-                        "intent": "clarification",
-                        "status": "success",
-                        "agent_response": (
-                            f"Jira deletion cancelled for {', '.join(pending_keys)}. "
-                            "No changes were made."
-                        ),
-                        "pending_operation": None,
-                        "confirmation_action": None,
-                        "error": None,
-                    }
-
-                logger.info(
-                    "Jira deletion confirmation received: %s",
-                    pending_keys,
-                )
-
-                return {
-                    "next_agent": "jira",
-                    "intent": "jira",
-                    "status": "routing",
-                    "pending_operation": pending,
-                    "confirmation_action": "confirm",
-                    "error": None,
-                }
-
-            # -------------------------------------------------
             # EXISTING WORK-ITEM DELETION CONFIRMATION
             # -------------------------------------------------
-
-            if operation == "jira_delete":
-                pending_keys = pending.get("issue_keys", [])
-
-                return {
-                    "next_agent": "clarification",
-                    "intent": "clarification",
-                    "status": "needs_clarification",
-                    "agent_response": (
-                        f"Jira deletion of {', '.join(pending_keys)} "
-                        "is awaiting confirmation. "
-                        "Reply YES to proceed or NO to cancel. "
-                        "No changes have been made."
-                    ),
-                    "pending_operation": pending,
-                    "confirmation_action": None,
-                    "error": None,
-                }
 
             if operation == "delete":
 
@@ -666,50 +558,43 @@ def create_graph_nodes(
             }
 
         # -------------------------------------------------
-        # BLOCK UNRELATED REQUESTS WHILE DELETION IS PENDING
+        # BLOCK UNRELATED REQUESTS WHILE AN OPERATION IS PENDING
         # -------------------------------------------------
         if isinstance(pending, dict):
             operation = pending.get("operation")
 
-            if operation == "delete_document":
-                # Keep your existing document blocking logic.
-
-            if operation == "delete":
-                # Keep your existing Azure DevOps blocking logic.
-
             if operation == "jira_delete":
                 pending_keys = pending.get("issue_keys", [])
-
-                return {
-                    "next_agent": "clarification",
-                    "intent": "clarification",
-                    "status": "needs_clarification",
-                    "agent_response": (
-                        f"Deletion of Jira issues {', '.join(pending_keys)} "
-                        "is awaiting confirmation. "
-                        "Reply YES or CONFIRM DELETE to proceed. "
-                        "Reply NO or CANCEL DELETE to cancel. "
-                        "No changes have been made."
-                    ),
-                    "pending_operation": pending,
-                    "confirmation_action": None,
-                    "error": None,
-                }
-                
-        if operation == "jira_delete":
-            pending_keys = pending.get("issue_keys", [])
+                if not isinstance(pending_keys, list):
+                    pending_keys = []
+                pending_keys = [key for key in pending_keys if isinstance(key, str)]
+                message = (
+                    f"Jira deletion of {", ".join(pending_keys)} "
+                    "is awaiting confirmation. Reply YES or CONFIRM DELETE to proceed, "
+                    "or NO or CANCEL DELETE to cancel. No changes have been made."
+                )
+            elif operation == "delete_document":
+                file_name = pending.get("file_name", "the selected document")
+                message = (
+                    f"Deletion of {file_name} is awaiting confirmation. "
+                    "Reply YES to proceed or NO to cancel. No changes have been made."
+                )
+            elif operation == "delete":
+                message = (
+                    "Azure DevOps work-item deletion is awaiting confirmation. "
+                    "Reply YES to proceed or NO to cancel. No changes have been made."
+                )
+            else:
+                message = (
+                    "Another operation is awaiting confirmation. "
+                    "Please confirm or cancel it before starting a new request."
+                )
 
             return {
                 "next_agent": "clarification",
                 "intent": "clarification",
                 "status": "needs_clarification",
-                "agent_response": (
-                    f"Deletion of Jira issues {', '.join(pending_keys)} "
-                    "is awaiting confirmation. "
-                    "Reply YES or CONFIRM DELETE to proceed. "
-                    "Reply NO or CANCEL DELETE to cancel. "
-                    "No changes have been made."
-                ),
+                "agent_response": message,
                 "pending_operation": pending,
                 "confirmation_action": None,
                 "error": None,
@@ -910,6 +795,7 @@ def initialize_request_state(
 
     return {
         "intent": "",
+        "jira_intent": None,
         "next_agent": "",
         "work_item_intent": None,
         "filters": {},

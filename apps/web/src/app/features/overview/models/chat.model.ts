@@ -20,6 +20,25 @@ export interface ChatWorkItem {
   url?: string;
 }
 
+
+/**
+ * Flexible result returned by AI tools.
+ * Supports Azure DevOps, Jira and future integrations.
+ */
+export interface ChatToolResult {
+  [key: string]: any;
+
+  id?: string | number;
+  key?: string;
+  name?: string;
+  title?: string;
+  type?: string;
+  state?: string;
+  project_type_key?: string;
+  description?: string;
+  url?: string;
+}
+
 // Work item returned by the AI generation proposal
 export interface GeneratedWorkItem {
   title: string;
@@ -69,7 +88,7 @@ export interface ChatResponse {
   agent_response: string;
   intent?: string | null;
   filters: Record<string, unknown>;
-  tool_results: ChatWorkItem[];
+  tool_results: ChatToolResult[];
   sources: ChatSource[];
   clarification_options: Array<Record<string, unknown>>;
   error?: string | null;

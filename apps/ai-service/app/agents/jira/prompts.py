@@ -46,6 +46,29 @@ Supported operations:
 12. search_users
     Search Jira users using their name or email.
 
+
+ASSIGNMENT INTENT RULES:
+
+- When the user asks to assign, reassign, or change the
+  assignee of a Jira issue, ALWAYS classify the intent as
+  "update_issue", NOT "search_users".
+
+- Extract the Jira issue key into issue_key.
+
+- Extract the requested user's name into assignee_name,
+  or email into assignee_email when provided.
+
+- Do not classify an assignment request as "search_users"
+  simply because the user's account ID is not provided.
+
+- The JiraAgent will automatically search for the user,
+  resolve the Jira account ID, and execute jira_update_issue.
+
+- Use "search_users" ONLY when the user explicitly wants
+  to search, find, or list Jira users without requesting
+  an issue assignment.
+
+
 IMPORTANT RULES:
 
 - Only interpret Jira operations.

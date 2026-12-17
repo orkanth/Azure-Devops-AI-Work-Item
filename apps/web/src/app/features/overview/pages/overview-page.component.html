@@ -66,7 +66,10 @@
     <i class="pi pi-spin pi-spinner"></i>
     <div>
       <strong>DevFlow AI is thinking...</strong>
-      <p>Understanding your request and contacting Azure DevOps.</p>
+      <p>
+        Understanding your request and contacting
+        {{ selectedProvider() === 'jira' ? 'Jira' : 'Azure DevOps' }}.
+      </p>
     </div>
   </div>
 }
@@ -154,32 +157,91 @@
 
         @if (publishing.created?.length) {
           <h4>Created work items</h4>
+          <!-- Jira Project Results -->
+          <!-- Jira Comments Results -->
+           
+          @if (response?.intent === 'jira' && response?.tool_results?.length) {
+           @for (result of response.tool_results; track $index) {
+    @if (
+      result?.intent === 'jira_get_comments' ||
+      result?.intent === 'jira_get_issue'
+    ) {
+      @let comments = result.comments || result.fields?.comment?.comments || [];
 
-          <div class="work-item-grid">
-            @for (item of publishing.created; track item.id) {
-              <article class="work-item-card">
-                <div class="work-item-top">
-                  <span class="type-label">{{ item.type }}</span>
-                  <span class="work-item-id">#{{ item.id }}</span>
-                </div>
+      @if (comments.length > 0) {
+                    <div class="results-header">
+                      <div>
+                        <h3>Jira Comments</h3>
+                        <p>Comments retrieved from Jira.</p>
+                      </div>
 
-                <h4>{{ item.title }}</h4>
+                      <span class="results-count">
+                        {{ comments.length }} comments
+                      </span>
+                    </div>
 
-                @if (item.url) {
-                  <div class="work-item-footer">
-                    <a
-                      [href]="getAzureBoardsUrl(item.id)"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Open in Azure DevOps ↗
-                    </a>
-                  </div>
+                    <div class="work-item-grid">
+                      @for (comment of comments; track comment.id) {
+                        <article class="work-item-card">
+                          <div class="work-item-top">
+                            <span class="type-label">Jira Comment</span>
+                            <span class="work-item-id">#{{ comment.id }}</span>
+                          </div>
+
+                          <div class="comment-content">
+                            <p>
+                              {{
+                                comment.body?.content?.[0]?.content?.[0]
+                                  ?.text || 'Comment content unavailable'
+                              }}
+                            </p>
+                          </div>
+
+                          <div class="comment-footer">
+                            <div class="comment-author">
+                              <span class="meta-label">Author</span>
+                              <span class="meta-value">
+                                {{
+                                  comment.author?.displayName ||
+                                    comment.author ||
+                                    'Unknown author'
+                                }}
+                              </span>
+                            </div>
+
+                            <div class="comment-dates">
+                              <span class="meta-label">Created</span>
+                              <span class="meta-value">
+                                {{
+                                  comment.created | date: 'dd MMM yyyy, hh:mm a'
+                                }}
+                              </span>
+
+                              @if (comment.updated) {
+                                <span class="meta-label">Updated</span>
+                                <span class="meta-value">
+                                  {{
+                                    comment.updated
+                                      | date: 'dd MMM yyyy, hh:mm a'
+                                  }}
+                                </span>
+                              }
+                            </div>
+                          </div>
+                        </article>
+                      }
+                    </div>
+                  } @else {
+                    <div class="empty-state">
+                      <h3>No Jira comments found</h3>
+                      <p>This Jira issue does not have any comments.</p>
+                    </div>
+                  }
                 }
-              </article>
+              }
             }
-          </div>
-        }
+          } 
+        
 
         @if (publishing.reused?.length) {
           <h4>Reused work items</h4>
@@ -246,7 +308,7 @@
     }
 
     <!-- Retrieved work items -->
-    @if (response.intent === 'work_items' && response.tool_results?.length) {
+    @if (response.intent === 'work_items' && response?.tool_results?.length) {
       <div class="results-header">
         <div>
           <h3>Work items</h3>
@@ -254,13 +316,13 @@
         </div>
 
         <span class="results-count">
-          {{ response.tool_results.length }} results
+          {{ response?.tool_results.length }} results
         </span>
       </div>
 
       <div class="work-item-grid">
         @for (
-          item of response.tool_results.slice(0, visibleWorkItemCount());
+          item of response?.tool_results.slice(0, visibleWorkItemCount());
           track item.id
         ) {
           <article class="work-item-card">
@@ -300,17 +362,456 @@
         }
       </div>
 
-      @if (response.tool_results.length > visibleWorkItemCount()) {
+      @if (response?.tool_results.length > visibleWorkItemCount()) {
         <div class="show-more-container">
           <button
             type="button"
             class="show-more-button"
-            (click)="showAllWorkItems(response.tool_results.length)"
+            (click)="showAllWorkItems(response?.tool_results.length)"
           >
-            Show all {{ response.tool_results.length }} work items
+            Show all {{ response?.tool_results.length }} work items
             <span>↓</span>
           </button>
         </div>
+      }
+    }
+
+    <!-- Jira Results -->
+
+    @if (response.intent === 'jira' && response?.tool_results?.length) {
+      @for (item of response?.tool_results; track $index) {
+        @if (
+          result?.intent === 'jira_get_comments' ||
+          (result?.intent === 'jira_get_issue' && result.fields?.comment)
+        ) {
+          <div class="results-header">
+            <div>
+              <h3>Jira Project Results</h3>
+              <p>Project information retrieved from Jira.</p>
+            </div>
+            <span class="results-count">1 result</span>
+          </div>
+
+          <article class="work-item-card">
+            <div class="work-item-top">
+              <span class="type-label">Jira Project</span>
+              <span class="work-item-id">{{ item.key }}</span>
+            </div>
+
+            <h4>{{ item.name }}</h4>
+
+            <div class="work-item-meta">
+              <span>Project ID: {{ item.id }}</span>
+              <span class="meta-separator">·</span>
+              <span>Type: {{ item.project_type_key }}</span>
+            </div>
+
+            @if (item.url) {
+              <div class="work-item-footer">
+                <a [href]="item.url" target="_blank" rel="noopener noreferrer">
+                  Open in Jira
+                </a>
+              </div>
+            }
+          </article>
+        }
+      }
+    }
+
+    <!-- Jira Issue Results -->
+    @if (response.intent === 'jira' && response?.tool_results?.length) {
+      @for (result of response?.tool_results; track $index) {
+        @if (result.issues?.length) {
+          <div class="results-header">
+            <div>
+              <h3>Jira Issues</h3>
+              <p>Issues retrieved from your Jira project.</p>
+            </div>
+
+            <span class="results-count"> {{ result.count }} issues </span>
+          </div>
+
+          <div class="work-item-grid">
+            @for (issue of result.issues; track issue.id) {
+              <article class="work-item-card">
+                <div class="work-item-top">
+                  <span class="type-label">
+                    {{ issue.issue_type }}
+                  </span>
+
+                  <span class="work-item-id">
+                    {{ issue.key }}
+                  </span>
+                </div>
+
+                <h4>{{ issue.summary }}</h4>
+
+                <div class="work-item-meta">
+                  <span>{{ issue.status }}</span>
+                  <span class="meta-separator">·</span>
+                  <span>{{ issue.priority }}</span>
+                </div>
+
+                <div class="work-item-meta">
+                  <span>
+                    Assigned to:
+                    {{ issue.assignee?.display_name || 'Unassigned' }}
+                  </span>
+                </div>
+
+                <div class="work-item-footer">
+                  <a
+                    [href]="'https://orkanth.atlassian.net/browse/' + issue.key"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open in Jira
+                    <i class="pi pi-external-link"></i>
+                  </a>
+                </div>
+              </article>
+            }
+          </div>
+        }
+      }
+    }
+
+    <!-- Jira User Results -->
+    @if (response.intent === 'jira' && response?.tool_results?.length) {
+      @for (result of response?.tool_results; track $index) {
+        @if (result.users?.length) {
+          <div class="results-header">
+            <div>
+              <h3>Jira Users</h3>
+              <p>Users matching your search.</p>
+            </div>
+
+            <span class="results-count"> {{ result.count }} users </span>
+          </div>
+
+          <div class="work-item-grid">
+            @for (user of result.users; track user.account_id) {
+              <article class="work-item-card">
+                <div class="work-item-top">
+                  <span class="type-label">Jira User</span>
+
+                  <span
+                    class="work-item-state"
+                    [class.state-done]="user.active"
+                    [class.state-new]="!user.active"
+                  >
+                    {{ user.active ? 'Active' : 'Inactive' }}
+                  </span>
+                </div>
+
+                <h4>{{ user.display_name }}</h4>
+
+                <div class="work-item-meta">
+                  <span>{{ user.email || 'Email unavailable' }}</span>
+                </div>
+
+                <div class="work-item-meta">
+                  <span>Account ID: {{ user.account_id }}</span>
+                </div>
+              </article>
+            }
+          </div>
+        }
+      }
+    }
+
+    <!-- Jira Issue Details -->
+    @if (response.intent === 'jira' && response?.tool_results?.[0]?.fields) {
+      @let issue = response?.tool_results[0];
+
+      <div class="work-item-card jira-detail-card">
+        <div class="work-item-top">
+          <span class="type-label">
+            {{ issue.fields.issuetype?.name }}
+          </span>
+
+          <span class="work-item-id">
+            {{ issue.key }}
+          </span>
+        </div>
+
+        <h3>{{ issue.fields.summary }}</h3>
+
+        <div class="work-item-meta">
+          <span>Status: {{ issue.fields.status?.name }}</span>
+          <span class="meta-separator">·</span>
+          <span>Priority: {{ issue.fields.priority?.name }}</span>
+        </div>
+
+        <div class="work-item-meta">
+          <span>Project: {{ issue.fields.project?.name }}</span>
+        </div>
+
+        <div class="work-item-meta">
+          <span>
+            Assignee: {{ issue.fields.assignee?.displayName || 'Unassigned' }}
+          </span>
+        </div>
+
+        <div class="work-item-meta">
+          <span>
+            Reporter: {{ issue.fields.reporter?.displayName || 'N/A' }}
+          </span>
+        </div>
+
+        <div class="work-item-meta">
+          <span> Created: {{ issue.fields.created | date: 'medium' }} </span>
+        </div>
+
+        <p>
+          {{
+            issue.fields.description?.content?.[0]?.content?.[0]?.text ||
+              'No description available'
+          }}
+        </p>
+
+        <div class="work-item-footer">
+          <a
+            [href]="'https://orkanth.atlassian.net/browse/' + issue.key"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open in Jira
+            <i class="pi pi-external-link"></i>
+          </a>
+        </div>
+      </div>
+    }
+
+    <!-- Jira Issue Creation Result -->
+    @if (
+      response.intent === 'jira' &&
+      response?.tool_results?.[0]?.success === true &&
+      response?.tool_results?.[0]?.key
+    ) {
+      @let createdIssue = response?.tool_results[0];
+
+      <div class="work-item-card">
+        <div class="work-item-top">
+          <span class="type-label">Jira Issue Created</span>
+
+          <span class="work-item-state state-done">
+            <i class="pi pi-check-circle"></i>
+            Created
+          </span>
+        </div>
+
+        <h3>{{ createdIssue.key }}</h3>
+
+        <div class="work-item-meta">
+          <span>Issue ID: {{ createdIssue.id }}</span>
+          <span class="meta-separator">·</span>
+          <span>Project: KAN</span>
+        </div>
+
+        <div class="work-item-footer">
+          <a
+            [href]="'https://orkanth.atlassian.net/browse/' + createdIssue.key"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open in Jira
+            <i class="pi pi-external-link"></i>
+          </a>
+        </div>
+      </div>
+    }
+
+    @if (
+      response.intent === 'jira' &&
+      response?.tool_results?.[0]?.success === true &&
+      response?.tool_results?.[0]?.comment_id
+    ) {
+      @let comment = response?.tool_results[0];
+
+      <div class="work-item-card">
+        <div class="work-item-top">
+          <span class="type-label">Jira Comment Added</span>
+          <span class="work-item-state state-done">
+            <i class="pi pi-check-circle"></i>
+            Success
+          </span>
+        </div>
+
+        <h3>{{ comment.issue_key }}</h3>
+
+        <div class="work-item-meta">
+          <span>Comment ID: {{ comment.comment_id }}</span>
+          <span class="meta-separator">·</span>
+          <span>Author: {{ comment.author }}</span>
+        </div>
+
+        <p>{{ comment.message }}</p>
+
+        <div class="work-item-footer">
+          <a
+            [href]="'https://orkanth.atlassian.net/browse/' + comment.issue_key"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open in Jira
+            <i class="pi pi-external-link"></i>
+          </a>
+        </div>
+      </div>
+    }
+
+    @if (
+      response.intent === 'jira' &&
+      response?.tool_results?.[0]?.success === true &&
+      response?.tool_results?.[0]?.updated_fields?.length
+    ) {
+      @let updatedIssue = response?.tool_results[0];
+
+      <div class="work-item-card">
+        <div class="work-item-top">
+          <span class="type-label">Jira Issue Updated</span>
+          <span class="work-item-state state-done">
+            <i class="pi pi-check-circle"></i>
+            Updated
+          </span>
+        </div>
+
+        <h3>{{ updatedIssue.issue_key }}</h3>
+
+        <div class="work-item-meta">
+          <span>Updated fields:</span>
+          @for (field of updatedIssue.updated_fields; track field) {
+            <span>{{ field }}</span>
+          }
+        </div>
+
+        <p>{{ updatedIssue.message }}</p>
+
+        <div class="work-item-footer">
+          <a
+            [href]="
+              'https://orkanth.atlassian.net/browse/' + updatedIssue.issue_key
+            "
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open in Jira
+            <i class="pi pi-external-link"></i>
+          </a>
+        </div>
+      </div>
+    }
+
+    <!-- Jira Comments Results -->
+    @if (response.intent === 'jira' && response?.tool_results?.length) {
+      @for (result of response?.tool_results; track $index) {
+        @if (
+          result.comments?.length || result.fields?.comment?.comments?.length
+        ) {
+          <!-- Comments Header -->
+          <div class="results-header">
+            <div>
+              <h3>Jira Comments</h3>
+              <p>Comments retrieved from Jira.</p>
+            </div>
+
+            <span class="results-count">
+              {{
+                result.comments?.length ||
+                  result.fields?.comment?.comments?.length
+              }}
+              comments
+            </span>
+          </div>
+
+          <!-- Comments Grid -->
+          <div class="work-item-grid">
+            @for (
+              comment of result.comments ||
+                result.fields?.comment?.comments ||
+                [];
+              track comment.id
+            ) {
+              <article class="work-item-card">
+                <!-- Comment Header -->
+                <div class="work-item-top">
+                  <span class="type-label">Jira Comment</span>
+
+                  <span class="work-item-id"> #{{ comment.id }} </span>
+                </div>
+
+                <!-- Comment Content -->
+                <div class="comment-content">
+                  <p>
+                    {{
+                      comment.body?.content?.[0]?.content?.[0]?.text ||
+                        'Comment content unavailable'
+                    }}
+                  </p>
+                </div>
+
+                <!-- Comment Footer -->
+                <div class="comment-footer">
+                  <div class="comment-author">
+                    <span class="meta-label">Author</span>
+
+                    <span class="meta-value">
+                      {{
+                        comment.author?.displayName ||
+                          comment.author ||
+                          'Unknown author'
+                      }}
+                    </span>
+                  </div>
+
+                  <div class="comment-dates">
+                    <div>
+                      <span class="meta-label">Created</span>
+
+                      <span class="meta-value">
+                        {{ comment.created | date: 'dd MMM yyyy, hh:mm a' }}
+                      </span>
+                    </div>
+
+                    @if (comment.updated) {
+                      <div>
+                        <span class="meta-label">Updated</span>
+
+                        <span class="meta-value">
+                          {{ comment.updated | date: 'dd MMM yyyy, hh:mm a' }}
+                        </span>
+                      </div>
+                    }
+                  </div>
+                </div>
+              </article>
+            }
+          </div>
+        } @else {
+          <!-- Empty State -->
+         
+        }
+      }
+    }
+
+    <!-- Jira Delete Result -->
+    @if (response?.intent === 'jira' && response?.tool_results?.length) {
+      @for (result of response.tool_results; track $index) {
+        @if (
+          result?.intent === 'jira_delete_issue' &&
+          result.data?.success === true
+        ) {
+          <div class="success-message">
+            <h3>
+              <i class="pi pi-check-circle"></i>
+              Jira Issue Deleted Successfully
+            </h3>
+
+            <p>{{ result.data.message }}</p>
+            <span>Issue: {{ result.data.issue_key }}</span>
+          </div>
+        }
       }
     }
   </section>
