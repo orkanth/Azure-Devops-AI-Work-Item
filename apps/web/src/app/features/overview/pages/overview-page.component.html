@@ -159,89 +159,88 @@
           <h4>Created work items</h4>
           <!-- Jira Project Results -->
           <!-- Jira Comments Results -->
-           
+
           @if (response?.intent === 'jira' && response?.tool_results?.length) {
-           @for (result of response.tool_results; track $index) {
-    @if (
-      result?.intent === 'jira_get_comments' ||
-      result?.intent === 'jira_get_issue'
-    ) {
-      @let comments = result.comments || result.fields?.comment?.comments || [];
+            @for (result of response.tool_results; track $index) {
+              @if (
+                result?.intent === 'jira_get_comments' ||
+                result?.intent === 'jira_get_issue'
+              ) {
+                @let comments =
+                  result.comments || result.fields?.comment?.comments || [];
 
-      @if (comments.length > 0) {
-                    <div class="results-header">
-                      <div>
-                        <h3>Jira Comments</h3>
-                        <p>Comments retrieved from Jira.</p>
-                      </div>
-
-                      <span class="results-count">
-                        {{ comments.length }} comments
-                      </span>
+                @if (comments.length > 0) {
+                  <div class="results-header">
+                    <div>
+                      <h3>Jira Comments</h3>
+                      <p>Comments retrieved from Jira.</p>
                     </div>
 
-                    <div class="work-item-grid">
-                      @for (comment of comments; track comment.id) {
-                        <article class="work-item-card">
-                          <div class="work-item-top">
-                            <span class="type-label">Jira Comment</span>
-                            <span class="work-item-id">#{{ comment.id }}</span>
-                          </div>
+                    <span class="results-count">
+                      {{ comments.length }} comments
+                    </span>
+                  </div>
 
-                          <div class="comment-content">
-                            <p>
+                  <div class="work-item-grid">
+                    @for (comment of comments; track comment.id) {
+                      <article class="work-item-card">
+                        <div class="work-item-top">
+                          <span class="type-label">Jira Comment</span>
+                          <span class="work-item-id">#{{ comment.id }}</span>
+                        </div>
+
+                        <div class="comment-content">
+                          <p>
+                            {{
+                              comment.body?.content?.[0]?.content?.[0]?.text ||
+                                'Comment content unavailable'
+                            }}
+                          </p>
+                        </div>
+
+                        <div class="comment-footer">
+                          <div class="comment-author">
+                            <span class="meta-label">Author</span>
+                            <span class="meta-value">
                               {{
-                                comment.body?.content?.[0]?.content?.[0]
-                                  ?.text || 'Comment content unavailable'
+                                comment.author?.displayName ||
+                                  comment.author ||
+                                  'Unknown author'
                               }}
-                            </p>
+                            </span>
                           </div>
 
-                          <div class="comment-footer">
-                            <div class="comment-author">
-                              <span class="meta-label">Author</span>
+                          <div class="comment-dates">
+                            <span class="meta-label">Created</span>
+                            <span class="meta-value">
+                              {{
+                                comment.created | date: 'dd MMM yyyy, hh:mm a'
+                              }}
+                            </span>
+
+                            @if (comment.updated) {
+                              <span class="meta-label">Updated</span>
                               <span class="meta-value">
                                 {{
-                                  comment.author?.displayName ||
-                                    comment.author ||
-                                    'Unknown author'
+                                  comment.updated | date: 'dd MMM yyyy, hh:mm a'
                                 }}
                               </span>
-                            </div>
-
-                            <div class="comment-dates">
-                              <span class="meta-label">Created</span>
-                              <span class="meta-value">
-                                {{
-                                  comment.created | date: 'dd MMM yyyy, hh:mm a'
-                                }}
-                              </span>
-
-                              @if (comment.updated) {
-                                <span class="meta-label">Updated</span>
-                                <span class="meta-value">
-                                  {{
-                                    comment.updated
-                                      | date: 'dd MMM yyyy, hh:mm a'
-                                  }}
-                                </span>
-                              }
-                            </div>
+                            }
                           </div>
-                        </article>
-                      }
-                    </div>
-                  } @else {
-                    <div class="empty-state">
-                      <h3>No Jira comments found</h3>
-                      <p>This Jira issue does not have any comments.</p>
-                    </div>
-                  }
+                        </div>
+                      </article>
+                    }
+                  </div>
+                } @else {
+                  <div class="empty-state">
+                    <h3>No Jira comments found</h3>
+                    <p>This Jira issue does not have any comments.</p>
+                  </div>
                 }
               }
             }
-          } 
-        
+          }
+        }
 
         @if (publishing.reused?.length) {
           <h4>Reused work items</h4>
@@ -704,93 +703,68 @@
     }
 
     <!-- Jira Comments Results -->
-    @if (response.intent === 'jira' && response?.tool_results?.length) {
-      @for (result of response?.tool_results; track $index) {
-        @if (
-          result.comments?.length || result.fields?.comment?.comments?.length
-        ) {
-          <!-- Comments Header -->
+    @if (response?.intent === 'jira' && response?.tool_results?.length) {
+      @for (result of response.tool_results; track $index) {
+        @if (result?.issue_key && result.comments !== undefined) {
+          @let comments = result.comments || [];
+
           <div class="results-header">
             <div>
               <h3>Jira Comments</h3>
-              <p>Comments retrieved from Jira.</p>
+              <p>Comments for issue {{ result.issue_key }}.</p>
             </div>
 
-            <span class="results-count">
-              {{
-                result.comments?.length ||
-                  result.fields?.comment?.comments?.length
-              }}
-              comments
-            </span>
+            <span class="results-count"> {{ comments.length }} comments </span>
           </div>
 
-          <!-- Comments Grid -->
-          <div class="work-item-grid">
-            @for (
-              comment of result.comments ||
-                result.fields?.comment?.comments ||
-                [];
-              track comment.id
-            ) {
-              <article class="work-item-card">
-                <!-- Comment Header -->
-                <div class="work-item-top">
-                  <span class="type-label">Jira Comment</span>
-
-                  <span class="work-item-id"> #{{ comment.id }} </span>
-                </div>
-
-                <!-- Comment Content -->
-                <div class="comment-content">
-                  <p>
-                    {{
-                      comment.body?.content?.[0]?.content?.[0]?.text ||
-                        'Comment content unavailable'
-                    }}
-                  </p>
-                </div>
-
-                <!-- Comment Footer -->
-                <div class="comment-footer">
-                  <div class="comment-author">
-                    <span class="meta-label">Author</span>
-
-                    <span class="meta-value">
-                      {{
-                        comment.author?.displayName ||
-                          comment.author ||
-                          'Unknown author'
-                      }}
-                    </span>
+          @if (comments.length > 0) {
+            <div class="work-item-grid">
+              @for (comment of comments; track comment.id) {
+                <article class="work-item-card">
+                  <div class="work-item-top">
+                    <span class="type-label">Jira Comment</span>
+                    <span class="work-item-id">#{{ comment.id }}</span>
                   </div>
 
-                  <div class="comment-dates">
-                    <div>
-                      <span class="meta-label">Created</span>
+                  <div class="comment-content">
+                    <p>
+                      {{
+                        comment.body?.content?.[0]?.content?.[0]?.text ||
+                          'Comment content unavailable'
+                      }}
+                    </p>
+                  </div>
 
+                  <div class="comment-footer">
+                    <div class="comment-author">
+                      <span class="meta-label">Author</span>
+                      <span class="meta-value">
+                        {{
+                          comment.author?.displayName ||
+                            comment.author ||
+                            'Unknown author'
+                        }}
+                      </span>
+                    </div>
+
+                    <div class="comment-dates">
+                      <span class="meta-label">Created</span>
                       <span class="meta-value">
                         {{ comment.created | date: 'dd MMM yyyy, hh:mm a' }}
                       </span>
                     </div>
-
-                    @if (comment.updated) {
-                      <div>
-                        <span class="meta-label">Updated</span>
-
-                        <span class="meta-value">
-                          {{ comment.updated | date: 'dd MMM yyyy, hh:mm a' }}
-                        </span>
-                      </div>
-                    }
                   </div>
-                </div>
-              </article>
-            }
-          </div>
-        } @else {
-          <!-- Empty State -->
-         
+                </article>
+              }
+            </div>
+          } @else {
+            <div class="empty-state">
+              <h3>No Jira comments found</h3>
+              <p>
+                Issue {{ result.issue_key }} does not have any comments yet.
+              </p>
+            </div>
+          }
         }
       }
     }
