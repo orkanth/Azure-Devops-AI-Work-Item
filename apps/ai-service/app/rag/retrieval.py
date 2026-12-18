@@ -25,7 +25,7 @@ class RAGRetrievalService:
         limit: int = 5,
         document_reference: str | None = None,
     ) -> dict:
-        """Retrieve relevant chunks from project or a specific document."""
+        """Retrieve relevant project chunks or all chunks from a specific document."""
 
         if not isinstance(query, str) or not query.strip():
             raise ValueError("Query cannot be empty.")
@@ -39,9 +39,7 @@ class RAGRetrievalService:
         query = query.strip()
         project_id = project_id.strip()
 
-        # 1. Resolve an explicitly selected document.
-        document_id = None
-
+        # Explicit document reference: retrieve the COMPLETE document.
         if document_reference is not None:
             if (
                 not isinstance(document_reference, str)
@@ -49,32 +47,31 @@ class RAGRetrievalService:
             ):
                 raise ValueError("Document reference cannot be empty.")
 
-            document_id = await asyncio.to_thread(
-                self.knowledge_repository.resolve_document_id,
-                project_id,
-                document_reference.strip(),
+            result = await self.retrieve_all_document_chunks(
+                project_id=project_id,
+                document_reference=document_reference.strip(),
             )
 
-        # 2. Generate the question embedding.
+            result["query"] = query
+            return result
+
+        # No explicit document: perform project-wide hybrid retrieval.
         query_embedding = await self.embedding_service.embed_text(query)
 
-        # 3. Execute hybrid search without blocking the event loop.
         chunks = await asyncio.to_thread(
             self.knowledge_repository.search_hybrid_chunks,
             query,
             query_embedding,
             project_id,
             limit,
-            document_id=document_id,
         )
 
-        # 4. Build context for the LLM.
         context = self.context_builder.build_context(chunks)
 
         return {
             "query": query,
             "project_id": project_id,
-            "document_id": document_id,
+            "document_id": None,
             "total_results": len(chunks),
             "chunks": chunks,
             "context": context,

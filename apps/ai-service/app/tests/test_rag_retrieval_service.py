@@ -63,7 +63,6 @@ async def test_retrieve_project_documents_without_specific_reference(
         [0.1] * 1536,
         "project-123",
         5,
-        document_id=None,
     )
 
     context_builder.build_context.assert_called_once()
@@ -78,17 +77,32 @@ async def test_retrieve_specific_document(
 
     document_id = "5e779f8f-cdf7-4395-914e-000000000001"
 
-    repository.resolve_document_id.return_value = document_id
-
-    repository.search_hybrid_chunks.return_value = [
+    document_chunks = [
         {
             "document_id": document_id,
             "file_name": "requirements.docx",
             "page_number": 1,
             "chunk_index": 0,
             "content": "User registration requirements.",
-        }
+        },
+        {
+            "document_id": document_id,
+            "file_name": "requirements.docx",
+            "page_number": 2,
+            "chunk_index": 1,
+            "content": "User authentication requirements.",
+        },
+        {
+            "document_id": document_id,
+            "file_name": "requirements.docx",
+            "page_number": 3,
+            "chunk_index": 2,
+            "content": "User authorization requirements.",
+        },
     ]
+
+    repository.resolve_document_id.return_value = document_id
+    repository.get_all_document_chunks.return_value = document_chunks
 
     result = await retrieval_service.retrieve(
         query="Generate registration work items.",
@@ -97,20 +111,23 @@ async def test_retrieve_specific_document(
     )
 
     assert result["document_id"] == document_id
-    assert result["total_results"] == 1
+    assert result["total_results"] == 3
+    assert len(result["chunks"]) == 3
 
     repository.resolve_document_id.assert_called_once_with(
         "project-123",
         "requirements.docx",
     )
 
-    repository.search_hybrid_chunks.assert_called_once_with(
-        "Generate registration work items.",
-        [0.1] * 1536,
+    repository.get_all_document_chunks.assert_called_once_with(
         "project-123",
-        5,
-        document_id=document_id,
+        document_id,
     )
+
+    repository.search_hybrid_chunks.assert_not_called()
+    embedding.embed_text.assert_not_awaited()
+
+    context_builder.build_context.assert_called_once_with(document_chunks)
 
 
 @pytest.mark.asyncio

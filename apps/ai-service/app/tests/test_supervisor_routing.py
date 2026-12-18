@@ -75,14 +75,12 @@ async def test_supervisor_routes_requests_correctly(
 
 
 @pytest.mark.asyncio
-async def test_live_supervisor_routes_feature_creation():
+async def test_live_supervisor_routes_jira_generation():
     supervisor = SupervisorAgent()
 
     decision = await supervisor.route(
-        question=(
-            "Create a Feature called 'DevFlow AI Live Integration Test' "
-            "with description 'Verify automatic publishing to Azure DevOps'."
-        )
+        question="Create an Epic with three Features from the requirement.",
+        provider="jira",
     )
 
     print("Selected agent:", decision.next_agent)

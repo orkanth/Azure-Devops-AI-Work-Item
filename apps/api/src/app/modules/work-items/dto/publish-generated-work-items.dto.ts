@@ -1,21 +1,41 @@
+
 import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   MinLength,
   ValidateNested,
 } from 'class-validator';
+
 import { Type } from 'class-transformer';
-import { IsUUID } from 'class-validator';
+
 export type GeneratedWorkItemType =
   | 'Epic'
   | 'Feature'
   | 'User Story'
   | 'Task'
   | 'Bug';
+
+export class EvidenceReferenceDto {
+  @IsUUID()
+  document_id!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(255)
+  file_name!: string;
+
+  @IsInt()
+  page_number!: number;
+
+  @IsInt()
+  chunk_index!: number;
+}
 
 export class GeneratedWorkItemDto {
   @IsIn(['Epic', 'Feature', 'User Story', 'Task', 'Bug'])
@@ -30,7 +50,7 @@ export class GeneratedWorkItemDto {
   @IsString()
   @MaxLength(20000)
   description?: string;
-  
+
   @IsOptional()
   @IsString()
   @MaxLength(255)
@@ -44,6 +64,12 @@ export class GeneratedWorkItemDto {
   @IsArray()
   @IsString({ each: true })
   acceptance_criteria?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EvidenceReferenceDto)
+  evidence?: EvidenceReferenceDto[];
 
   @IsOptional()
   @IsArray()

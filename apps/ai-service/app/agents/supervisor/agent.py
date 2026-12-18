@@ -77,12 +77,16 @@ def _resolve_provider_agent(
 ) -> str:
     """Resolve generic provider-specific requests to the selected provider."""
 
+    # Generation is provider-independent.
+    # The generation agent handles creation; the provider determines publishing.
+    if selected_agent == "generation":
+        return "generation"
+
     if provider == "jira":
         if selected_agent in {
             "jira",
             "work_items",
             "users",
-            "generation",
         }:
             return "jira"
 
@@ -113,7 +117,6 @@ def _resolve_provider_agent(
         if selected_agent in {
             "work_items",
             "users",
-            "generation",
         }:
             return selected_agent
 

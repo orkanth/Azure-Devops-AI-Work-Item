@@ -135,6 +135,9 @@ class GenerationAgent:
             requirement=intent.requirement,
             work_item_type=intent.requested_type,
             retrieved_context=retrieved_context,
+            retrieved_chunks=(
+                retrieval_result["chunks"] if intent.use_project_documents else None
+            ),
         )
 
         proposal_data = proposal.model_dump(mode="json")

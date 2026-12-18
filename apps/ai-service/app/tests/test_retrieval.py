@@ -70,7 +70,6 @@ async def test_retrieve_uses_project_scoped_hybrid_search(service):
         [0.1] * 1536,
         "AzureDevOpsAI",
         5,
-        document_id=None,
     )
 
 

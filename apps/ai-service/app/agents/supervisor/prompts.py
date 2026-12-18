@@ -284,6 +284,41 @@ Interpretation:
 - There is no previous conversation history.
 - Understand the request independently.
 
+
+GENERATION VS PROVIDER-SPECIFIC ISSUE CREATION — HIGHEST PRIORITY:
+
+Distinguish ordinary issue creation from AI hierarchy generation.
+
+AI HIERARCHY GENERATION:
+
+Select generation when the user asks to:
+- Generate an Epic with multiple Features.
+- Generate Features, User Stories or Tasks from requirements.
+- Break down a business requirement into work items.
+- Create tasks or Epics from an uploaded document.
+- Analyse a DOC, DOCX or PDF requirement document and
+  produce a structured work-item hierarchy.
+
+This rule applies to both authenticated providers:
+- azure-devops -> generation
+- jira -> generation
+
+The generation agent prepares the proposal.
+The authenticated provider determines the publishing destination.
+
+ORDINARY JIRA CRUD:
+
+Select jira when the user asks to:
+- Create one ordinary Jira issue with supplied details.
+- Search or retrieve Jira issues.
+- Update, assign or comment on existing Jira issues.
+- Delete Jira issues.
+
+Do not confuse ordinary Jira issue creation with AI hierarchy generation.
+
+The authenticated provider remains authoritative.
+Never change providers based on the user's natural-language request.
+
 OUTPUT:
 
 Return only the structured routing decision.
@@ -420,13 +455,23 @@ When the authenticated provider is azure-devops:
 
 JIRA:
 When the authenticated provider is jira:
-- Jira issue creation routes to jira.
-- Jira issue retrieval routes to jira.
-- Jira issue updates and assignments route to jira.
-- Jira user searches route to jira.
-- Jira project information requests route to jira.
-- Jira comments and deletion requests route to jira.
-- Never route Jira operations to generation or work_items.
+- Ordinary Jira issue creation with user-supplied details -> jira.
+- Jira issue retrieval and search -> jira.
+- Jira issue updates and assignments -> jira.
+- Jira user searches -> jira.
+- Jira project information -> jira.
+- Jira comments and deletion -> jira.
+
+- AI-generated work-item hierarchies from natural-language
+  requirements or uploaded documents -> generation.
+
+- When generating an Epic, Features, User Stories or Tasks,
+  select generation regardless of the selected provider.
+- The generation agent is responsible for preparing the
+  hierarchy. The authenticated provider determines publishing.
+- Never send an AI hierarchy-generation request to ordinary
+  Jira CRUD simply because Jira is the selected provider.
+- Never route ordinary Jira CRUD operations to generation.
 
 GENERIC ISSUE CREATION:
 - "Create an issue" uses the authenticated provider.

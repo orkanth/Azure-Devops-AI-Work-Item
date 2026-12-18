@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.services.nestjs_client import nestjs_client
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +40,18 @@ class NestJSPublishingService:
         try:
             async with httpx.AsyncClient(
                 timeout=self.timeout,
+                headers=nestjs_client._get_headers(),
             ) as client:
                 response = await client.post(
                     endpoint,
                     json=payload,
                 )
+                if response.is_error:
+                    logger.error(
+                        "NestJS publishing failed. " "Status: %s | Response: %s",
+                        response.status_code,
+                        response.text,
+                    )
 
                 response.raise_for_status()
 

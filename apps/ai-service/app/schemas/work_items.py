@@ -1,4 +1,3 @@
-from pydantic import BaseModel, Field
 from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
@@ -9,6 +8,13 @@ WorkItemType = Literal[
     "Task",
     "Bug",
 ]
+
+
+class EvidenceReference(BaseModel):
+    document_id: str
+    file_name: str
+    page_number: int | None = None
+    chunk_index: int | None = None
 
 
 class TaskProposal(BaseModel):
@@ -75,6 +81,7 @@ class WorkItemProposal(BaseModel):
         default=None,
         description="Requested priority. None if not specified.",
     )
+    evidence: list[EvidenceReference] = Field(default_factory=list)
 
     children: list["WorkItemProposal"] = Field(default_factory=list)
 
