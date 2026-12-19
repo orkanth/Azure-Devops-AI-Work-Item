@@ -49,6 +49,8 @@ class GenerationAgent:
         question: str,
         messages: list[AnyMessage] | None = None,
         project_id: str | None = None,
+        provider: str | None = None,
+        project_key: str | None = None,
     ) -> dict[str, Any]:
 
         if not question or not question.strip():
@@ -130,6 +132,11 @@ class GenerationAgent:
                     "sources": [],
                 }
 
+        logger.info(
+            "Generating hierarchy: requested_type=%s, requirement=%s",
+            intent.requested_type,
+            intent.requirement[:200],
+        )
         # Step 3: Generate the structured proposal.
         proposal = await generate_work_item_hierarchy(
             requirement=intent.requirement,
@@ -141,14 +148,21 @@ class GenerationAgent:
         )
 
         proposal_data = proposal.model_dump(mode="json")
-
         # Step 3: Generate a unique publishing operation ID.
         publish_id = str(uuid4())
 
+        logger.info(
+            "Publishing context: provider=%s, project_id=%s, parent_reference=%s",
+            provider,
+            project_id,
+            proposal_data.get("parent_reference"),
+        )
         # Step 4: Publish automatically through NestJS.
         publishing_result = await self.publishing_service.publish_generated_work_items(
             proposal=proposal_data,
             publish_id=publish_id,
+            provider=provider,
+            project_key=project_key if provider == "jira" else None,
         )
 
         # Step 5: Extract actual publishing results.
@@ -222,4 +236,8 @@ class GenerationAgent:
             question=state.get("question", ""),
             messages=state.get("messages", []),
             project_id=state.get("project_id"),
+            provider=state.get("provider"),
+            project_key=(
+                state.get("project_key") if state.get("provider") == "jira" else None
+            ),
         )

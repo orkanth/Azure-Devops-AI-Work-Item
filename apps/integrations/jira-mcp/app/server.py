@@ -1,6 +1,10 @@
 from fastmcp import FastMCP
 
-from app.tools.project_tools import get_current_user, get_project
+from app.tools.project_tools import (
+    get_current_user,
+    get_project,
+    list_projects,
+)
 from app.tools.user_tools import search_users
 from app.tools.issue_tools import (
     add_comment,
@@ -12,6 +16,7 @@ from app.tools.issue_tools import (
     get_issue,
     create_issue,
     update_issue,
+    get_project_issue_types,
 )
 
 mcp = FastMCP("jira-work-items")
@@ -27,6 +32,12 @@ async def jira_get_current_user() -> dict:
 async def jira_get_project(project_key: str | None = None) -> dict:
     """Get Jira project details by project key."""
     return await get_project(project_key)
+
+
+@mcp.tool()
+async def jira_list_projects() -> dict:
+    """List Jira projects accessible to the authenticated user."""
+    return await list_projects()
 
 
 @mcp.tool()
@@ -55,6 +66,7 @@ async def jira_create_issue(
     summary: str,
     issue_type: str = "Task",
     description: str | None = None,
+    parent_key: str | None = None,
 ) -> dict:
     """Create a Jira issue."""
     return await create_issue(
@@ -62,6 +74,7 @@ async def jira_create_issue(
         summary=summary,
         issue_type=issue_type,
         description=description,
+        parent_key=parent_key,
     )
 
 
@@ -146,6 +159,12 @@ async def jira_get_comments(
         start_at=start_at,
         max_results=max_results,
     )
+
+
+@mcp.tool()
+async def jira_get_issue_types(project_key: str) -> dict:
+    """Get issue types available in a Jira project."""
+    return await get_project_issue_types(project_key)
 
 
 @mcp.tool()

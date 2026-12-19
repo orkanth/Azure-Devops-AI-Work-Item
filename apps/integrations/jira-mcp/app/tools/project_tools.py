@@ -42,3 +42,20 @@ async def get_project(project_key: str | None = None) -> dict:
         }
     finally:
         await client.close()
+
+
+async def list_projects() -> dict:
+    """List Jira projects accessible to the authenticated user."""
+
+    client = JiraClient()
+
+    try:
+        projects = await client.list_projects()
+
+        return {
+            "success": True,
+            "count": len(projects),
+            "projects": projects,
+        }
+    finally:
+        await client.close()

@@ -11,6 +11,7 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None
     provider: Literal["azure-devops", "jira"] | None = None
     project_id: str | None = None
+    project_key: str | None = None
 
 
 class ChatResponse(BaseModel):

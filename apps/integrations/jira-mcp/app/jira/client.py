@@ -30,6 +30,44 @@ class JiraClient:
         response.raise_for_status()
         return response.json()
 
+    async def list_projects(self, max_results: int = 100) -> list[dict]:
+        """List Jira projects accessible to the authenticated user."""
+
+        response = await self.client.get(
+            "/rest/api/3/project/search",
+            params={
+                "maxResults": max_results,
+            },
+        )
+        response.raise_for_status()
+
+        data = response.json()
+
+        return [
+            {
+                "id": project.get("id"),
+                "key": project.get("key"),
+                "name": project.get("name"),
+                "project_type_key": project.get("projectTypeKey"),
+                "description": project.get("description"),
+            }
+            for project in data.get("values", [])
+        ]
+
+    async def get_project_issue_types(self, project_key: str) -> list[dict]:
+        """Get issue types available for a Jira project."""
+
+        project = await self.get_project(project_key)
+        project_id = project["id"]
+
+        response = await self.client.get(
+            f"/rest/api/3/issuetype/project",
+            params={"projectId": project_id},
+        )
+        response.raise_for_status()
+
+        return response.json()
+
     async def search_issues(
         self,
         jql: str,
@@ -69,6 +107,7 @@ class JiraClient:
         summary: str,
         issue_type: str = "Task",
         description: str | None = None,
+        parent_key: str | None = None,
     ) -> dict:
         fields = {
             "project": {"key": project_key},
@@ -83,15 +122,13 @@ class JiraClient:
                 "content": [
                     {
                         "type": "paragraph",
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": description,
-                            }
-                        ],
+                        "content": [{"type": "text", "text": description}],
                     }
                 ],
             }
+
+        if parent_key:
+            fields["parent"] = {"key": parent_key}
 
         response = await self.client.post(
             "/rest/api/3/issue",

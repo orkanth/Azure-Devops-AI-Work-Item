@@ -1,5 +1,11 @@
-
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+  IsIn,
+} from 'class-validator';
+export type WorkItemProvider = 'azure-devops' | 'jira';
 
 export class ChatRequestDto {
   @IsString()
@@ -16,4 +22,14 @@ export class ChatRequestDto {
   @IsString()
   @IsNotEmpty()
   project_id?: string;
+
+  // Inside ChatRequestDto
+  @IsOptional()
+  @IsIn(['azure-devops', 'jira'])
+  provider?: WorkItemProvider;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  project_key?: string;
 }

@@ -86,10 +86,7 @@ export class WorkItemsController {
   findOne(@Param('id') id: string) {
     return this.workItemsService.findOne(Number(id));
   }
-  @Post('publish-generated')
-  publishGenerated(@Body() dto: PublishGeneratedWorkItemsDto) {
-    return this.workItemsService.publishGenerated(dto);
-  }
+   
 
   @Get('mcp/health')
   async testMcpConnection() {

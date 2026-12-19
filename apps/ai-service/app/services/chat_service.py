@@ -49,6 +49,7 @@ class ChatService:
         provider: str | None = None,
         project_id: str | None = None,
         authorization: str | None = None,
+        project_key: str | None = None,
     ) -> dict[str, Any]:
         """Execute a user request using the LangGraph workflow."""
 
@@ -74,6 +75,8 @@ class ChatService:
         if project_id:
             input_state["project_id"] = project_id.strip()
 
+        if provider == "jira" and project_key:
+            input_state["project_key"] = project_key.strip()
         config = {
             "configurable": {
                 "thread_id": conversation_id,

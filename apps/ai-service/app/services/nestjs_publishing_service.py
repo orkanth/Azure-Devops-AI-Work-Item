@@ -20,6 +20,8 @@ class NestJSPublishingService:
         self,
         proposal: dict[str, Any],
         publish_id: str,
+        provider: str,
+        project_key: str | None = None,
     ) -> dict[str, Any]:
         """
         Send a generated work-item hierarchy to NestJS.
@@ -32,9 +34,12 @@ class NestJSPublishingService:
 
         payload = {
             "publishId": publish_id,
+            "provider": provider,
             "requested_type": proposal["requested_type"],
             "items": proposal["items"],
-            "parent_reference": proposal.get("parent_reference"),
+            "parent_reference": (
+                project_key if provider == "jira" else proposal.get("parent_reference")
+            ),
         }
 
         try:
@@ -42,6 +47,15 @@ class NestJSPublishingService:
                 timeout=self.timeout,
                 headers=nestjs_client._get_headers(),
             ) as client:
+
+                logger.info(
+                    "Publishing payload: %s",
+                    {
+                        "provider": payload.get("provider"),
+                        "publishId": payload.get("publishId"),
+                    },
+                )
+
                 response = await client.post(
                     endpoint,
                     json=payload,

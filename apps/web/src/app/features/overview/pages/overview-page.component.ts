@@ -20,7 +20,7 @@ import { PromptComposerComponent } from '../components/prompt-composer/prompt-co
 import { BoardGenerationService } from '../../generator/data-access/board-generation.service';
 import { GeneratedBoardStore } from '../../work-items/data-access/generated-board.store';
 import { firstValueFrom } from 'rxjs';
-import { ApiService } from '../../../core/services/api.service';
+import { ApiService, JiraProject } from '../../../core/services/api.service';
 
 import { ChatService } from '../data-access/chat.service';
 import { environment } from '../../../../environments/environment';
@@ -49,7 +49,7 @@ interface CurrentUser {
     OverviewStatsComponent,
     PromptComposerComponent,
     WorkItemTableComponent,
-    DatePipe
+    DatePipe,
   ],
   templateUrl: './overview-page.component.html',
   styleUrl: './overview-page.component.css',
@@ -66,7 +66,8 @@ export class OverviewPageComponent implements OnInit {
   readonly chatResponse = signal<ChatResponse | null>(null);
   readonly isChatLoading = signal(false);
   readonly chatError = signal<string | null>(null);
-
+  readonly jiraProjects = signal<JiraProject[]>([]);
+  readonly selectedJiraProjectKey = signal<string>('');
   private conversationId: string = crypto.randomUUID();
   readonly visibleWorkItemCount = signal(4);
 
@@ -98,6 +99,8 @@ export class OverviewPageComponent implements OnInit {
   ngOnInit(): void {
     if (this.selectedProvider() === 'azure-devops') {
       void this.loadAzureDashboard();
+    } else if (this.selectedProvider() === 'jira') {
+      void this.loadJiraProjects();
     }
   }
 
@@ -109,6 +112,34 @@ export class OverviewPageComponent implements OnInit {
       ]);
     } catch (error) {
       console.error('Failed to load Azure DevOps dashboard:', error);
+    }
+  }
+  private async loadJiraProjects(): Promise<void> {
+    try {
+      const response = (await firstValueFrom(
+        this.apiService.listJiraProjects(),
+      )) as {
+        success: boolean;
+        projects: JiraProject[];
+      };
+
+      if (!response.success) {
+        throw new Error('Unable to retrieve Jira projects.');
+      }
+
+      this.jiraProjects.set(response.projects);
+
+      // Automatically select the first available project.
+      const firstProject = response.projects[0];
+
+      if (!this.selectedJiraProjectKey() && firstProject) {
+        this.selectedJiraProjectKey.set(firstProject.key);
+      }
+
+      console.log('[Jira] Projects loaded:', this.jiraProjects());
+      console.log('[Jira] Selected project:', this.selectedJiraProjectKey());
+    } catch (error) {
+      console.error('[Jira] Failed to load projects:', error);
     }
   }
   private async loadDashboardSummary(): Promise<void> {
@@ -141,11 +172,17 @@ export class OverviewPageComponent implements OnInit {
     this.isChatLoading.set(true);
 
     try {
+      const provider = this.selectedProvider();
+
       const response = await firstValueFrom(
         this.chatService.sendMessage({
           question: prompt,
           conversation_id: this.conversationId,
           project_id: environment.projectId,
+          provider,
+          ...(provider === 'jira'
+            ? { project_key: this.selectedJiraProjectKey() }
+            : {}),
         }),
       );
 
@@ -654,6 +691,8 @@ export class OverviewPageComponent implements OnInit {
 
     if (provider === 'azure-devops') {
       await this.refreshWorkItems();
+    } else if (provider === 'jira') {
+      await this.loadJiraProjects();
     }
   }
 }

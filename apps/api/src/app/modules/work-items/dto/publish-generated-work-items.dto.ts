@@ -1,4 +1,3 @@
-
 import {
   ArrayMinSize,
   IsArray,
@@ -30,8 +29,9 @@ export class EvidenceReferenceDto {
   @MaxLength(255)
   file_name!: string;
 
+  @IsOptional()
   @IsInt()
-  page_number!: number;
+  page_number!: number | null;
 
   @IsInt()
   chunk_index!: number;
@@ -79,6 +79,9 @@ export class GeneratedWorkItemDto {
 }
 
 export class PublishGeneratedWorkItemsDto {
+  @IsIn(['azure-devops', 'jira'])
+  provider!: 'azure-devops' | 'jira';
+
   @IsIn(['Epic', 'Feature', 'User Story', 'Task', 'Bug'])
   requested_type!: GeneratedWorkItemType;
 

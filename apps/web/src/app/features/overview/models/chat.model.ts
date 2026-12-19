@@ -1,8 +1,10 @@
 
-export interface ChatRequest {
+export interface ChatRequest { 
   question: string;
   conversation_id?: string;
   project_id?: string;
+  project_key?: string;
+  provider?: 'azure-devops' | 'jira';
 }
 
 export interface ChatWorkItem {

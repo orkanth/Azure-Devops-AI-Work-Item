@@ -4,8 +4,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-
-import { ChatRequestDto } from './dto/chat-request.dto';
+import { ChatRequestDto, WorkItemProvider } from './dto/chat-request.dto';
 
 export interface ChatResponse {
   conversation_id: string;
@@ -38,11 +37,34 @@ export class ChatService {
       providers: string[];
     },
   ): Promise<ChatResponse> {
-    const allowedProviders = (user.providers ?? []).filter((provider) =>
-      ['azure-devops', 'jira'].includes(provider),
+    const allowedProviders = (user.providers ?? []).filter(
+      (provider): provider is WorkItemProvider =>
+        provider === 'azure-devops' || provider === 'jira',
     );
 
-    const provider = allowedProviders.length === 1 ? allowedProviders[0] : null;
+    let provider: WorkItemProvider | null = null;
+    if (allowedProviders.length === 1) {
+      const [singleProvider] = allowedProviders;
+
+      if (singleProvider) {
+        provider = singleProvider;
+      }
+    } else if (allowedProviders.length > 1) {
+      // Require an explicit provider when both are connected.
+      const requestedProvider = dto.provider;
+
+      if (!requestedProvider || !allowedProviders.includes(requestedProvider)) {
+        throw new BadGatewayException(
+          'Please select a valid work-item provider.',
+        );
+      }
+
+      provider = requestedProvider;
+    } else {
+      throw new BadGatewayException(
+        'No supported work-item provider is configured for this user.',
+      );
+    }
 
     const aiServiceUrl = (
       process.env.AI_SERVICE_URL || 'http://localhost:8000'
@@ -55,10 +77,11 @@ export class ChatService {
           'Content-Type': 'application/json',
           Authorization: authorization,
         },
-        body: JSON.stringify({
+        body: JSON.stringify({ 
           question: dto.question,
           conversation_id: dto.conversation_id,
           project_id: dto.project_id,
+          project_key: dto.project_key,
           provider,
         }),
         signal: AbortSignal.timeout(120000),

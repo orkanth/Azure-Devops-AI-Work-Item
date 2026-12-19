@@ -115,6 +115,13 @@ export interface UploadDocumentRequest {
   description?: string;
   previousDocumentId?: string;
 }
+export interface JiraProject {
+  id: string;
+  key: string;
+  name: string;
+  project_type_key?: string;
+  description?: string | null;
+}
 @Injectable({
   providedIn: 'root',
 })
@@ -125,6 +132,13 @@ export class ApiService {
 
   getHealth(): Observable<ApiHealth> {
     return this.http.get<ApiHealth>(`${this.baseUrl}/health`);
+  }
+  
+  listJiraProjects(): Observable<unknown> {
+    return this.http.post<unknown>(`${this.baseUrl}/jira/tools/call`, {
+      toolName: 'jira_list_projects',
+      arguments: {},
+    });
   }
   getWorkItems(query: WorkItemsQuery) {
     let params = new HttpParams()

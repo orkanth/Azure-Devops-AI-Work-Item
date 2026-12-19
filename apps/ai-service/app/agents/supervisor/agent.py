@@ -184,7 +184,12 @@ class SupervisorAgent:
             raise ValueError("Question cannot be empty.")
 
         provider = state.get("provider")
-
+        logger.info(
+            "Supervisor received request: provider=%s, project_id=%s, question=%s",
+            provider,
+            state.get("project_id"),
+            question[:200],
+        )
         try:
             decision = await self.route(
                 question=question,

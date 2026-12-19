@@ -32,7 +32,26 @@
         Jira
       </button>
     </div>
+    
   </section>
+}
+
+   @if (selectedProvider() === 'jira') {
+  <div class="jira-project-selector">
+    <label for="jiraProject">Select Jira Project</label>
+
+    <select
+      id="jiraProject"
+      [value]="selectedJiraProjectKey()"
+      (change)="selectedJiraProjectKey.set($any($event.target).value)"
+    >
+      @for (project of jiraProjects(); track project.id) {
+        <option [value]="project.key">
+          {{ project.name }} ({{ project.key }})
+        </option>
+      }
+    </select>
+  </div>
 }
 <section class="welcome-row">
   <div>

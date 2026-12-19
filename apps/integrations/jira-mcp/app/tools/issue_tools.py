@@ -86,8 +86,9 @@ async def create_issue(
     summary: str,
     issue_type: str = "Task",
     description: str | None = None,
+    parent_key: str | None = None,
 ) -> dict:
-    """Create a Jira issue."""
+    """Create a Jira issue, optionally under a parent issue."""
 
     if not project_key or not project_key.strip():
         raise ValueError("Project key is required.")
@@ -106,6 +107,7 @@ async def create_issue(
             summary=summary.strip(),
             issue_type=issue_type.strip(),
             description=description.strip() if description else None,
+            parent_key=parent_key.strip().upper() if parent_key else None,
         )
 
         return {
@@ -113,6 +115,7 @@ async def create_issue(
             "id": result.get("id"),
             "key": result.get("key"),
             "url": result.get("self"),
+            "parent_key": parent_key.strip().upper() if parent_key else None,
         }
 
     finally:
@@ -421,5 +424,34 @@ async def get_comments(
             "comments": comments,
         }
 
+    finally:
+        await client.close()
+
+
+async def get_project_issue_types(project_key: str) -> dict:
+    """Retrieve issue types available in a Jira project."""
+
+    if not project_key or not project_key.strip():
+        raise ValueError("Project key is required.")
+
+    client = JiraClient()
+
+    try:
+        issue_types = await client.get_project_issue_types(project_key.strip().upper())
+
+        return {
+            "project_key": project_key.strip().upper(),
+            "count": len(issue_types),
+            "issue_types": [
+                {
+                    "id": item.get("id"),
+                    "name": item.get("name"),
+                    "description": item.get("description"),
+                    "subtask": item.get("subtask", False),
+                    "hierarchy_level": item.get("hierarchyLevel"),
+                }
+                for item in issue_types
+            ],
+        }
     finally:
         await client.close()

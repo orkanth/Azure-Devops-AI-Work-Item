@@ -395,6 +395,14 @@ indexed documents. Use it as supporting reference material.
         if result is None:
             raise ValueError("AI did not return a valid work-item proposal.")
 
+        logger.info(
+            "Generated hierarchy validation: requested_type=%s, "
+            "proposal_requested_type=%s, generated_root_types=%s",
+            work_item_type,
+            result.requested_type,
+            [item.type for item in result.items],
+        )
+
         if result.requested_type != work_item_type:
             raise ValueError(
                 "Generated proposal does not match the requested work-item type."
